@@ -186,6 +186,26 @@ impl QuicPeer {
         result
     }
 
+    /// Complete an identity-bound handshake using the bounded certificate registry.
+    ///
+    /// Load this registry from trusted application configuration before accepting
+    /// connections. Revocation applies to subsequent handshakes; the application
+    /// must also close existing sessions when policy requires immediate invalidation.
+    pub async fn server_handshake_with_registry<F>(
+        &self,
+        server: &Mutex<HandshakeServer>,
+        timeout: Duration,
+        clock: F,
+        identities: &crate::CertificateIdentityRegistry,
+    ) -> Result<AuthenticatedQuicPeer, QuicTransportError>
+    where
+        F: FnOnce() -> u64,
+    {
+        self.server_handshake_with_identity(server, timeout, clock, |leaf_der| {
+            identities.resolve_der(leaf_der)
+        }).await
+    }
+
     /// Complete an identity-bound server handshake.
     ///
     /// TLS must already have verified the peer certificate. The resolver receives
