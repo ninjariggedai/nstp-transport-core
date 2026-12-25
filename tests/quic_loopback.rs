@@ -168,7 +168,9 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
             || 100,
             &identities,
         ).await.expect("identity-bound NSTP server handshake");
-        (authenticated, state, server)
+        let managed = Arc::new(Mutex::new(nstp_transport_core::ManagedConnectionRegistry::new(8)));
+        authenticated.register_connection(&managed).expect("register authenticated connection");
+        (authenticated, state, managed, server)
     });
     let connection = tokio::time::timeout(
         Duration::from_secs(5),
@@ -176,7 +178,7 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     ).await.expect("client TLS timeout").expect("client TLS handshake");
     let client_peer = QuicPeer::new(connection);
     let client_session = client_peer.client_handshake(Duration::from_secs(2)).await.expect("NSTP client handshake");
-    let (server_session, server_state, _server_endpoint) = tokio::time::timeout(Duration::from_secs(5), server_task)
+    let (server_session, server_state, managed, _server_endpoint) = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await.expect("server NSTP handshake timeout").expect("server task");
     assert_eq!(client_session.participant_id(), server_session.participant_id());
     assert_eq!(server_session.participant_id(), nstp_transport_core::ParticipantId(9001), "verified certificate resolver principal must become session participant");
@@ -190,10 +192,19 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     let replay = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&server_state, || 102))
         .await.expect("replay receive timeout");
     assert!(matches!(replay, Err(nstp_transport_core::QuicTransportError::Authorization(_))));
+    assert_eq!(managed.lock().unwrap().len(), 1);
+    let closed = QuicPeer::revoke_principal(
+        &server_state,
+        &managed,
+        nstp_transport_core::ParticipantId(9001),
+        0x101,
+        b"principal revoked",
+    ).expect("revoke principal and close tracked connection");
+    assert_eq!(closed, 1);
+    assert!(managed.lock().unwrap().is_empty());
+    assert!(server_state.lock().unwrap().registry().is_empty(), "principal revocation must invalidate sessions");
     client_session.close(0, b"test complete");
-    server_session.close_and_revoke(&server_state, 0, b"test complete").expect("revoke session and close connection");
-    assert_eq!(server_state.lock().unwrap().registry_mut().remove_expired(103), 1);
-    assert!(server_state.lock().unwrap().registry().is_empty());
+    server_session.close(0, b"test complete");
 }
 
 
