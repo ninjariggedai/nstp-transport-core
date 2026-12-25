@@ -1,5 +1,9 @@
 use std::collections::HashMap;
 use subtle::ConstantTimeEq;
+use zeroize::Zeroize;
+
+/// Hard upper bound for live in-memory sessions.
+pub const MAX_SESSION_COUNT: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SessionId(pub u128);
@@ -17,8 +21,21 @@ impl SessionToken {
         Self(bytes)
     }
 
+    /// Generate a session token using the operating system random source.
+    pub fn generate() -> Result<Self, SessionError> {
+        let mut bytes = [0u8; 32];
+        getrandom::getrandom(&mut bytes).map_err(|_| SessionError::RandomGenerationFailed)?;
+        Ok(Self(bytes))
+    }
+
     fn matches(&self, other: &[u8; 32]) -> bool {
         bool::from(self.0.ct_eq(other))
+    }
+}
+
+impl Drop for SessionToken {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 
@@ -52,7 +69,7 @@ pub struct SessionRegistry {
 
 impl SessionRegistry {
     pub fn new(idle_timeout_ticks: u64) -> Self {
-        Self { sessions: HashMap::new(), idle_timeout: idle_timeout_ticks.max(1) }
+        Self::with_capacity(idle_timeout_ticks, MAX_SESSION_COUNT)\n    }\n\n    /// Create a registry with an explicit hard capacity. A zero capacity is rejected\n    /// by clamping to one, so the registry remains usable in tests and small deployments.\n    pub fn with_capacity(idle_timeout_ticks: u64, max_sessions: usize) -> Self {\n        Self {\n            sessions: HashMap::new(),\n            idle_timeout: idle_timeout_ticks.max(1),\n            max_sessions: max_sessions.max(1).min(MAX_SESSION_COUNT),\n        }
     }
 
     pub fn insert(&mut self, id: SessionId, participant: ParticipantId,
