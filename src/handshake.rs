@@ -5,6 +5,7 @@
 //! certificates or serialize messages onto a network stream.
 
 use getrandom::getrandom;
+use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
@@ -193,7 +194,8 @@ mod tests {
             ),
             Ok(())
         );
-        assert!(!format!("{welcome:?}").contains(&format!("{token:?}")[14..]));
+        assert!(format!("{welcome:?}").contains("[REDACTED]"));
+        assert!(!format!("{welcome:?}").contains("SessionToken("));
     }
 
     #[test]
