@@ -15,8 +15,9 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, aggregate counters, and separate semantic/classical/unclassified attempt, drop, and delivery counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
-- Quinn adapter for established QUIC connections: reliable length-delimited control streams and bounded NSTP frame datagrams.
-- Trusted localhost QUIC integration test using a generated test certificate, covering control-stream and datagram exchange.
+- Quinn adapter for established QUIC connections: reliable length-delimited control streams, fixed-size hello/welcome wire messages, and bounded NSTP frame datagrams.
+- Connection-scoped session wrapper that negotiates a server-issued token over the control stream and authorizes received frame sequences against the in-memory registry.
+- Trusted localhost QUIC integration tests using a generated test certificate, covering control-stream exchange, session negotiation, datagram authorization, and replay rejection.
 - Integration tests for core invariants.
 
 ## Build
@@ -33,9 +34,9 @@ The v1 frame header remains 24 bytes. The existing flags byte is assigned as fol
 
 ## Security boundary
 
-This crate is not a complete network transport and is not production-ready. It does **not** implement endpoint/certificate provisioning, certificate/identity verification, network serialization for the handshake messages, key exchange, persistent storage, audio inference, or a trusted identity provider. The Quinn adapter uses QUIC/TLS through Quinn but assumes the caller has already established and authenticated the connection.
+This crate is not production-ready. The client must configure trusted server-certificate validation before `client_handshake`. The server-side handshake does **not** authenticate a client identity by itself: it allocates an anonymous server-side participant/session unless the embedding application separately enforces client authentication (for example, mTLS or an authenticated application credential) before calling `server_handshake`. The localhost test validates the server certificate only. The session token is a bearer credential delivered over that TLS-protected control stream; it proves possession of the negotiated session credential, not a real-world identity.
 
-A future network adapter must use a maintained QUIC implementation with TLS 1.3 and certificate validation; use the built-in 32-byte OS-CSPRNG token generator and bounded registry (or equivalent reviewed controls); deliver tokens only over an authenticated encrypted control channel; assign participant IDs server-side; enforce authorization before accepting datagrams; and never log tokens. Do not treat this in-memory registry as a substitute for transport encryption or durable revocation.
+The adapter does not provision endpoints/certificates, implement a trusted identity provider, perform a key exchange beyond QUIC/TLS, persist sessions, or provide durable revocation. `AuthenticatedQuicPeer` keeps the negotiated session handle paired with its QUIC connection, and `receive_authorized_frame` checks each received frame's sequence against the server registry. The embedding application remains responsible for authenticating client identities before assigning privileges, mapping identities to authorization policy, managing endpoint lifecycle, and never logging tokens.
 
 ## Roadmap
 
