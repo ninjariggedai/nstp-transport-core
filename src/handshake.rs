@@ -208,10 +208,12 @@ impl HandshakeServer {
         now: u64,
     ) -> Result<ServerWelcome, HandshakeError> {
         let participant_id = ParticipantId(self.next_participant_id);
-        self.next_participant_id = self.next_participant_id
+        let next_participant_id = self.next_participant_id
             .checked_add(1)
             .ok_or(HandshakeError::ParticipantIdExhausted)?;
-        self.accept_for_participant(hello, now, participant_id)
+        let welcome = self.accept_for_participant(hello, now, participant_id)?;
+        self.next_participant_id = next_participant_id;
+        Ok(welcome)
     }
 
     /// Allocate a session for an application principal resolved from a verified
