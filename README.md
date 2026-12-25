@@ -18,7 +18,17 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Quinn adapter for established QUIC connections: reliable length-delimited control streams, fixed-size hello/welcome wire messages, and bounded NSTP frame datagrams.
 - Connection-scoped session wrapper that negotiates a server-issued token over the control stream and authorizes received frame sequences against the in-memory registry.
 - Trusted localhost QUIC integration tests using a generated test certificate, covering control-stream exchange, session negotiation, datagram authorization, and replay rejection.
-- Integration tests for core invariants.
+- Integration tests for core invariants, including fixed-size handshake message validation and connection-scoped QUIC session authorization with replay rejection.
+
+## Reproducible semantic/classical comparison
+
+Run the impairment-only comparison harness with:
+
+```sh
+cargo run --example semantic_comparison
+```
+
+It runs equal-sized classical and semantic NSTP frames through independent simulators initialized with the same impairment profile and seed, then reports delivered/dropped counts and mean/p95 delay. This isolates transport effects; it does not claim semantic traffic is more useful or better compressed.
 
 ## Build
 
