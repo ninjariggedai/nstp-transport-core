@@ -66,6 +66,7 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
 
     let client_peer = QuicPeer::new(client_connection);
     let server_peer = QuicPeer::new(server_connection);
+    assert!(matches!(server_peer.peer_certificate_chain(), Err(nstp_transport_core::QuicTransportError::PeerIdentityUnavailable)), "server must not infer client identity when TLS did not authenticate one");
 
     let mut client_control = client_peer.open_control_stream().await.expect("open control stream");
     let message = b"NSTP loopback control handshake";
