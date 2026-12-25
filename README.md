@@ -5,7 +5,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 ## Included
 
 - Versioned binary frame codec with strict size and framing validation; stable flag bits classify reliable-path preference, semantic payloads, and four priority levels without changing the v1 header.
-- Sequence-aware bounded jitter/reorder buffer plus a semantic-aware wrapper that preserves strict in-order delivery and exposes classification metadata.
+- Sequence-aware bounded jitter/reorder buffer plus a semantic-aware wrapper that preserves strict in-order delivery and exposes classification metadata; the awaited sequence can use one recovery slot beyond the configured future-frame capacity, and `u64::MAX` exhaustion is explicit rather than wrapping.
 - In-memory session registry binding server-issued session IDs to participant identities.
 - Server-side handshake state machine issuing unique participant/session identities, fresh nonces, and OS-random bearer tokens after transport authentication.
 - Constant-time token comparison via the `subtle` crate.
@@ -40,7 +40,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 ## Semantic framing and telemetry
 
-The v1 frame header remains 24 bytes. The existing flags byte is assigned as follows: bit 0 `RELIABLE` (a path preference only; it does not make a QUIC datagram reliable), bit 1 `SEMANTIC`, and bits 2–3 priority class 0–3. Higher bits remain reserved for future use. The codec preserves the full flags byte and does not currently reject unknown bits. Semantic classification is metadata, not payload validation, trust, or authorization. The impairment simulator classifies only successfully decoded NSTP frames; malformed or non-NSTP payloads are counted as unclassified. Priority does not currently reorder, skip, or preempt frames. The jitter wrapper remains strictly sequence ordered.
+The v1 frame header remains 24 bytes. The existing flags byte is assigned as follows: bit 0 `RELIABLE` (a path preference only; it does not make a QUIC datagram reliable), bit 1 `SEMANTIC`, and bits 2–3 priority class 0–3. Higher bits remain reserved for future use. The codec preserves the full flags byte and does not currently reject unknown bits. Semantic classification is metadata, not payload validation, trust, or authorization. The impairment simulator classifies only successfully decoded NSTP frames; malformed or non-NSTP payloads are counted as unclassified. Priority does not currently reorder, skip, or preempt frames. The jitter wrapper remains strictly sequence ordered. Its configured capacity bounds future frames; one additional slot is reserved for the currently awaited frame so a full buffer can recover. Sequence exhaustion at `u64::MAX` is terminal and reported explicitly.
 
 ## Security boundary
 
