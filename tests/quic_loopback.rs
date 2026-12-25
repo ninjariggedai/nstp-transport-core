@@ -127,5 +127,7 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
         .await.expect("replay receive timeout");
     assert!(matches!(replay, Err(nstp_transport_core::QuicTransportError::Authorization(_))));
     client_session.close(0, b"test complete");
-    server_session.close(0, b"test complete");
+    server_session.close_and_revoke(&mut server_state, 0, b"test complete").expect("revoke session and close connection");
+    assert_eq!(server_state.registry_mut().remove_expired(103), 1);
+    assert!(server_state.registry().is_empty());
 }
