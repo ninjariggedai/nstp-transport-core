@@ -39,9 +39,10 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
     transport.datagram_receive_buffer_size(Some(1024 * 1024));
     let transport = Arc::new(transport);
 
-    let provider = rustls::crypto::CryptoProvider::get_default()
-        .expect("Rustls crypto provider must be enabled")
-        .clone();
+    // Quinn enables the ring provider but does not install a process-global
+    // Rustls provider. Select it explicitly for these test-only endpoints.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots.clone()),
         provider.clone(),
