@@ -11,6 +11,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Replay rejection, idle expiry, explicit closure, and cleanup.
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, and delivery/drop counters.
+- In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
 - Integration tests for core invariants.
 
 ## Build
@@ -29,7 +30,7 @@ A future network adapter must use a maintained QUIC implementation with TLS 1.3 
 
 ## Roadmap
 
-1. QUIC adapter with one reliable control stream and bounded datagram ingress.
+1. QUIC adapter with one reliable control stream and bounded datagram ingress (the current peer harness is in-memory only).
 2. Server-assigned participant handshake and authenticated session lifecycle.
 3. Deterministic network impairment simulator with bounded delivery scheduling and telemetry.
 4. Metrics and comparison harness for semantic frames versus conventional encoded audio.
