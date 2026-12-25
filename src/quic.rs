@@ -35,6 +35,7 @@ pub enum QuicTransportError {
     HandshakeTimeout,
     PeerIdentityUnavailable,
     UnsupportedPeerIdentity,
+    PeerIdentityRejected,
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -162,6 +163,58 @@ impl QuicPeer {
             let hello = ClientHello::decode(&request).map_err(handshake_error)?;
             let now = clock();
             let welcome = lock(server)?.accept(&hello, now).map_err(handshake_error)?;
+            allocated_session = Some(welcome.session_id());
+            let encoded_welcome = welcome.encode();
+            control.send_message(&encoded_welcome[..]).await?;
+            let session = AuthenticatedSession::from_welcome(&welcome);
+            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+        }).await;
+        let result = match result {
+            Ok(result) => result,
+            Err(_) => {
+                self.close(0x100, b"NSTP handshake timeout");
+                Err(QuicTransportError::HandshakeTimeout)
+            }
+        };
+        if result.is_err() {
+            if let Some(session_id) = allocated_session {
+                if let Ok(mut state) = server.lock() {
+                    let _ = state.registry_mut().revoke(session_id);
+                }
+            }
+        }
+        result
+    }
+
+    /// Complete an identity-bound server handshake.
+    ///
+    /// TLS must already have verified the peer certificate. The resolver receives
+    /// the verified leaf certificate DER and must map it to an application
+    /// principal (for example by a SHA-256 fingerprint allowlist). Returning
+    /// no principal rejects the peer before any NSTP session is allocated.
+    pub async fn server_handshake_with_identity<F, R>(
+        &self,
+        server: &Mutex<HandshakeServer>,
+        timeout: Duration,
+        clock: F,
+        resolve_principal: R,
+    ) -> Result<AuthenticatedQuicPeer, QuicTransportError>
+    where
+        F: FnOnce() -> u64,
+        R: FnOnce(&[u8]) -> Option<crate::ParticipantId>,
+    {
+        let chain = self.peer_certificate_chain()?;
+        let leaf = chain.first().ok_or(QuicTransportError::PeerIdentityUnavailable)?;
+        let principal = resolve_principal(leaf)
+            .ok_or(QuicTransportError::PeerIdentityRejected)?;
+        let mut allocated_session: Option<crate::SessionId> = None;
+        let result = tokio::time::timeout(timeout, async {
+            let mut control = self.accept_control_stream().await?;
+            let request = control.receive_message().await?;
+            let hello = ClientHello::decode(&request).map_err(handshake_error)?;
+            let welcome = lock(server)?
+                .accept_for_participant(&hello, clock(), principal)
+                .map_err(handshake_error)?;
             allocated_session = Some(welcome.session_id());
             let encoded_welcome = welcome.encode();
             control.send_message(&encoded_welcome[..]).await?;
