@@ -63,10 +63,43 @@ pub enum SessionError {
     RandomGenerationFailed,
 }
 
+/// Number of sequence values, ending at the highest accepted value, tracked for replay.
+pub const REPLAY_WINDOW: u64 = 128;
+
+/// Sliding anti-replay window. Bit n records whether highest - n was observed.
+#[derive(Default)]
+struct ReplayWindow {
+    highest: Option<u64>,
+    seen: u128,
+}
+
+impl ReplayWindow {
+    fn accept(&mut self, sequence: u64) -> bool {
+        let Some(highest) = self.highest else {
+            self.highest = Some(sequence);
+            self.seen = 1;
+            return true;
+        };
+        if sequence > highest {
+            let shift = sequence - highest;
+            self.seen = if shift < REPLAY_WINDOW { self.seen << shift } else { 0 };
+            self.seen |= 1;
+            self.highest = Some(sequence);
+            return true;
+        }
+        let age = highest - sequence;
+        if age >= REPLAY_WINDOW || self.seen & (1u128 << age) != 0 {
+            return false;
+        }
+        self.seen |= 1u128 << age;
+        true
+    }
+}
+
 struct Session {
     participant: ParticipantId,
     token: SessionToken,
-    last_sequence: Option<u64>,
+    replay: ReplayWindow,
     last_seen: u64,
     closed: bool,
 }
@@ -110,7 +143,7 @@ impl SessionRegistry {
             Session {
                 participant,
                 token,
-                last_sequence: None,
+                replay: ReplayWindow::default(),
                 last_seen: now,
                 closed: false,
             },
@@ -140,10 +173,9 @@ impl SessionRegistry {
         if session.participant != participant || !session.token.matches(token) {
             return Err(SessionError::Unauthorized);
         }
-        if session.last_sequence.is_some_and(|last| sequence <= last) {
+        if !session.replay.accept(sequence) {
             return Err(SessionError::Replay);
         }
-        session.last_sequence = Some(sequence);
         session.last_seen = now;
         Ok(())
     }
