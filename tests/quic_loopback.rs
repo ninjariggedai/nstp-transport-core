@@ -39,28 +39,45 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
     transport.datagram_receive_buffer_size(Some(1024 * 1024));
     let transport = Arc::new(transport);
 
-    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots.clone()))
-        .build()
-        .expect("require and verify client certificates");
-    let mut server_config = ServerConfig::with_client_cert_verifier(verifier)
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots.clone()),
+        provider.clone(),
+    )
+    .build()
+    .expect("require and verify client certificates");
+    let mut server_crypto = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .expect("server TLS protocol versions")
+        .with_client_cert_verifier(verifier)
         .with_single_cert(
             vec![server_cert.der().clone()],
             PrivatePkcs8KeyDer::from(server_key.serialize_der()).into(),
         )
         .expect("configure mutual-TLS server");
+    server_crypto.alpn_protocols = vec![b"nstp/1".to_vec()];
+    let quic_server_crypto = quinn::crypto::rustls::QuicServerConfig::try_from(server_crypto)
+        .expect("convert mutual-TLS config to QUIC");
+    let mut server_config = ServerConfig::with_crypto(Arc::new(quic_server_crypto));
     server_config.transport_config(transport.clone());
 
     let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
     let server = Endpoint::server(server_config, address).expect("bind QUIC server");
 
     let mut client = Endpoint::client(address).expect("bind QUIC client");
-    let mut client_config = ClientConfig::with_root_certificates(Arc::new(roots))
-        .expect("configure trusted server roots")
+    let mut client_crypto = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("client TLS protocol versions")
+        .with_root_certificates(Arc::new(roots))
         .with_client_auth_cert(
             vec![client_cert.der().clone()],
             PrivatePkcs8KeyDer::from(client_key.serialize_der()).into(),
         )
         .expect("configure client certificate");
+    client_crypto.alpn_protocols = vec![b"nstp/1".to_vec()];
+    let quic_client_crypto = quinn::crypto::rustls::QuicClientConfig::try_from(client_crypto)
+        .expect("convert mutual-TLS config to QUIC");
+    let mut client_config = ClientConfig::new(Arc::new(quic_client_crypto));
     client_config.transport_config(transport);
     client.set_default_client_config(client_config);
 
