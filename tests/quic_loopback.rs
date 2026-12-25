@@ -39,7 +39,9 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
     transport.datagram_receive_buffer_size(Some(1024 * 1024));
     let transport = Arc::new(transport);
 
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .expect("Rustls crypto provider must be enabled")
+        .clone();
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots.clone()),
         provider.clone(),
