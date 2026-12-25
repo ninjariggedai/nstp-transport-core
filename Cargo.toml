@@ -1,0 +1,16 @@
+[package]
+name = "nstp-transport-core"
+version = "0.7.1"
+edition = "2021"
+rust-version = "1.75"
+license = "MIT"
+description = "A safe, bounded core for simulated neural-semantic voice transport"
+
+[dependencies]
+subtle = "2.6"
+
+[dev-dependencies]
+
+[lib]
+name = "nstp_transport_core"
+path = "src/lib.rs"
