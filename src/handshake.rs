@@ -40,7 +40,7 @@ impl ClientHello {
         Ok(Self { nonce })
     }
 
-    pub fn from_nonce(nonce: [u8; 32]) -> Self {
+    pub(crate) fn from_nonce(nonce: [u8; 32]) -> Self {
         Self { nonce }
     }
 
