@@ -8,6 +8,8 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Sequence-aware bounded jitter/reorder buffer.
 - In-memory session registry binding server-issued session IDs to participant identities.
 - Constant-time token comparison via the `subtle` crate.
+- OS-CSPRNG session token generation with zeroization on drop.
+- Configurable in-memory session capacity with a hard global ceiling.
 - Replay rejection, idle expiry, explicit closure, and cleanup.
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, and delivery/drop counters.
@@ -28,12 +30,12 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 This crate is not a complete network transport and is not production-ready. It does **not** implement endpoint/certificate provisioning, peer identity authentication, key exchange, token generation, persistent storage, audio inference, or a trusted identity provider. The Quinn adapter uses QUIC/TLS through Quinn but assumes the caller has already established and authenticated the connection.
 
-A future network adapter must use a maintained QUIC implementation with TLS 1.3 and certificate validation; generate 32-byte session tokens with an OS-backed CSPRNG; deliver tokens only over an authenticated encrypted control channel; assign participant IDs server-side; enforce authorization before accepting datagrams; and never log tokens. Do not treat this in-memory registry as a substitute for transport encryption or durable revocation.
+A future network adapter must use a maintained QUIC implementation with TLS 1.3 and certificate validation; use the built-in 32-byte OS-CSPRNG token generator and bounded registry (or equivalent reviewed controls); deliver tokens only over an authenticated encrypted control channel; assign participant IDs server-side; enforce authorization before accepting datagrams; and never log tokens. Do not treat this in-memory registry as a substitute for transport encryption or durable revocation.
 
 ## Roadmap
 
 1. Production endpoint bootstrap and peer identity authorization (the current adapter wraps an already-established, authenticated connection; the loopback test uses an ephemeral test-only certificate).
-2. Server-assigned participant handshake and authenticated session lifecycle.
+2. Server-assigned participant handshake and authenticated session lifecycle (registry capacity and token hygiene are now bounded; network identity binding remains outstanding).
 3. Deterministic network impairment simulator with bounded delivery scheduling and telemetry.
 4. Metrics and comparison harness for semantic frames versus conventional encoded audio.
 5. Persistence and operational hardening after threat-model review.
