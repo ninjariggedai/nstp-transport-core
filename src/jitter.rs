@@ -2,12 +2,13 @@ use std::collections::BTreeMap;
 use crate::codec::{frame_flags, Frame};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum JitterError { Duplicate(u64), TooOld(u64), Full }
+pub enum JitterError { Duplicate(u64), TooOld(u64), Full, SequenceExhausted }
 
-pub struct JitterBuffer<T> { next_sequence: u64, capacity: usize, pending: BTreeMap<u64, T> }
+pub struct JitterBuffer<T> { next_sequence: u64, capacity: usize, pending: BTreeMap<u64, T>, exhausted: bool }
 impl<T> JitterBuffer<T> {
-    pub fn new(first_sequence: u64, capacity: usize) -> Self { Self { next_sequence: first_sequence, capacity: capacity.max(1), pending: BTreeMap::new() } }
+    pub fn new(first_sequence: u64, capacity: usize) -> Self { Self { next_sequence: first_sequence, capacity: capacity.max(1), pending: BTreeMap::new(), exhausted: false } }
     pub fn push(&mut self, sequence: u64, item: T) -> Result<(), JitterError> {
+        if self.exhausted { return Err(JitterError::SequenceExhausted); }
         if sequence < self.next_sequence { return Err(JitterError::TooOld(sequence)); }
         if self.pending.contains_key(&sequence) { return Err(JitterError::Duplicate(sequence)); }
         // Reserve one recovery slot for the exact frame currently blocking delivery.
@@ -15,17 +16,29 @@ impl<T> JitterBuffer<T> {
         self.pending.insert(sequence, item); Ok(())
     }
     pub fn pop_next(&mut self) -> Option<T> {
+        if self.exhausted { return None; }
         let item = self.pending.remove(&self.next_sequence)?;
-        self.next_sequence = self.next_sequence.saturating_add(1); Some(item)
+        if self.next_sequence == u64::MAX {
+            self.exhausted = true;
+        } else {
+            self.next_sequence += 1;
+        }
+        Some(item)
     }
     /// Skip the awaited sequence only when it has not already arrived.
     pub fn advance_missing(&mut self) {
-        if !self.pending.contains_key(&self.next_sequence) {
-            self.next_sequence = self.next_sequence.saturating_add(1);
+        if self.exhausted || self.pending.contains_key(&self.next_sequence) {
+            return;
+        }
+        if self.next_sequence == u64::MAX {
+            self.exhausted = true;
+        } else {
+            self.next_sequence += 1;
         }
     }
     pub fn pending_len(&self) -> usize { self.pending.len() }
     pub fn next_sequence(&self) -> u64 { self.next_sequence }
+    pub fn is_exhausted(&self) -> bool { self.exhausted }
 }
 
 /// Frame-aware wrapper exposing semantic metadata without changing strict in-order delivery.
@@ -38,6 +51,7 @@ impl SemanticJitterBuffer {
     pub fn pop_prefer_semantic(&mut self) -> Option<Frame> { self.inner.pop_next() }
     pub fn pending_len(&self) -> usize { self.inner.pending_len() }
     pub fn next_sequence(&self) -> u64 { self.inner.next_sequence() }
+    pub fn is_exhausted(&self) -> bool { self.inner.is_exhausted() }
     pub fn next_is_semantic(&self) -> Option<bool> { self.inner.pending.get(&self.inner.next_sequence()).map(|f| frame_flags::is_semantic(f.flags)) }
 }
 
