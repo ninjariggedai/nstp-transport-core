@@ -1,5 +1,5 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nstp_transport_core::{Frame, QuicPeer};
@@ -103,8 +103,8 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
         let incoming = server.accept().await.expect("incoming connection");
         let connection = incoming.await.expect("complete server TLS handshake");
         let peer = QuicPeer::new(connection);
-        let mut state = nstp_transport_core::HandshakeServer::new(60, 8);
-        let authenticated = peer.server_handshake(&mut state, 100).await.expect("NSTP server handshake");
+        let state = Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8));
+        let authenticated = peer.server_handshake(&state, Duration::from_secs(2), || 100).await.expect("NSTP server handshake");
         (authenticated, state, server)
     });
     let connection = tokio::time::timeout(
@@ -119,15 +119,84 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     assert_eq!(client_session.session_id(), server_session.session_id());
     let frame = Frame { flags: 0, sequence: 41, timestamp_micros: 820_000, payload: b"authenticated semantic payload".to_vec() };
     client_session.send_frame(&frame).expect("send authenticated frame");
-    let received = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&mut server_state, 101))
+    let received = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&server_state, || 101))
         .await.expect("authorized receive timeout").expect("authorize first frame");
     assert_eq!(received, frame);
     client_session.send_frame(&frame).expect("send replay frame");
-    let replay = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&mut server_state, 102))
+    let replay = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&server_state, || 102))
         .await.expect("replay receive timeout");
     assert!(matches!(replay, Err(nstp_transport_core::QuicTransportError::Authorization(_))));
     client_session.close(0, b"test complete");
-    server_session.close_and_revoke(&mut server_state, 0, b"test complete").expect("revoke session and close connection");
-    assert_eq!(server_state.registry_mut().remove_expired(103), 1);
-    assert!(server_state.registry().is_empty());
+    server_session.close_and_revoke(&server_state, 0, b"test complete").expect("revoke session and close connection");
+    assert_eq!(server_state.lock().unwrap().registry_mut().remove_expired(103), 1);
+    assert!(server_state.lock().unwrap().registry().is_empty());
+}
+
+
+#[tokio::test]
+async fn silent_client_handshake_times_out_and_closes_connection() {
+    let (server, client) = loopback_endpoints();
+    let address = server.local_addr().expect("server address");
+    let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            async { client.connect(address, "localhost").expect("connect").await.expect("client TLS") },
+            async { server.accept().await.expect("incoming").await.expect("server TLS") },
+        )
+    }).await.expect("TLS timeout");
+    let client_peer = QuicPeer::new(outgoing);
+    let server_peer = QuicPeer::new(incoming);
+    let state = Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8));
+    let result = server_peer.server_handshake(&state, Duration::from_millis(40), || 100).await;
+    assert!(matches!(result, Err(nstp_transport_core::QuicTransportError::HandshakeTimeout)));
+    client_peer.close(0, b"test complete");
+}
+
+#[tokio::test]
+async fn client_handshake_times_out_when_server_never_sends_welcome() {
+    let (server, client) = loopback_endpoints();
+    let address = server.local_addr().expect("server address");
+    let server_task = tokio::spawn(async move {
+        let incoming = server.accept().await.expect("incoming");
+        let connection = incoming.await.expect("server TLS");
+        let _control = QuicPeer::new(connection).accept_control_stream().await.expect("control stream");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        server
+    });
+    let connection = client.connect(address, "localhost").expect("connect").await.expect("client TLS");
+    let peer = QuicPeer::new(connection);
+    let result = peer.client_handshake(Duration::from_millis(40)).await;
+    assert!(matches!(result, Err(nstp_transport_core::QuicTransportError::HandshakeTimeout)));
+    peer.close(0, b"test complete");
+    let _server = server_task.await.expect("server task");
+}
+
+#[tokio::test]
+async fn authorization_clock_is_sampled_after_datagram_arrives() {
+    let (server, client) = loopback_endpoints();
+    let address = server.local_addr().expect("server address");
+    let state = Arc::new(Mutex::new(nstp_transport_core::HandshakeServer::new(5, 8)));
+    let shared = state.clone();
+    let server_task = tokio::spawn(async move {
+        let incoming = server.accept().await.expect("incoming");
+        let connection = incoming.await.expect("server TLS");
+        let peer = QuicPeer::new(connection);
+        let session = peer.server_handshake(&shared, Duration::from_secs(2), || 100).await.expect("server handshake");
+        (session, shared, server)
+    });
+    let connection = client.connect(address, "localhost").expect("connect").await.expect("client TLS");
+    let client_peer = QuicPeer::new(connection);
+    let client_session = client_peer.client_handshake(Duration::from_secs(2)).await.expect("client handshake");
+    let (server_session, server_state, _endpoint) = server_task.await.expect("server task");
+
+    let frame = Frame { flags: 0, sequence: 1, timestamp_micros: 1, payload: vec![1] };
+    client_session.send_frame(&frame).expect("send frame");
+    let sampled = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let sampled_clock = sampled.clone();
+    let result = server_session.receive_authorized_frame(&server_state, move || {
+        sampled_clock.store(106, std::sync::atomic::Ordering::SeqCst);
+        106
+    }).await;
+    assert!(matches!(result, Err(nstp_transport_core::QuicTransportError::Authorization(ref reason)) if reason == "Expired"));
+    assert_eq!(sampled.load(std::sync::atomic::Ordering::SeqCst), 106);
+    client_session.close(0, b"test complete");
 }
