@@ -292,7 +292,7 @@ mod tests {
         original.revoke(revoked).unwrap();
 
         let encoded = original.encode_snapshot();
-        let restored = CertificateIdentityRegistry::decode_snapshot(&encoded, 8).unwrap();
+        let mut restored = CertificateIdentityRegistry::decode_snapshot(&encoded, 8).unwrap();
         assert_eq!(restored.len(), 2);
         assert_eq!(restored.active_len(), 1);
         assert_eq!(restored.resolve_der(b"revoked cert"), None);
