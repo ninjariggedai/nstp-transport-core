@@ -134,7 +134,14 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
         let connection = incoming.await.expect("complete server TLS handshake");
         let peer = QuicPeer::new(connection);
         let state = Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8));
-        let authenticated = peer.server_handshake(&state, Duration::from_secs(2), || 100).await.expect("NSTP server handshake");
+        let authenticated = peer.server_handshake_with_identity(
+            &state,
+            Duration::from_secs(2),
+            || 100,
+            |verified_leaf_der| {
+                (!verified_leaf_der.is_empty()).then_some(nstp_transport_core::ParticipantId(9001))
+            },
+        ).await.expect("identity-bound NSTP server handshake");
         (authenticated, state, server)
     });
     let connection = tokio::time::timeout(
@@ -146,6 +153,7 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     let (server_session, server_state, _server_endpoint) = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await.expect("server NSTP handshake timeout").expect("server task");
     assert_eq!(client_session.participant_id(), server_session.participant_id());
+    assert_eq!(server_session.participant_id(), nstp_transport_core::ParticipantId(9001), "verified certificate resolver principal must become session participant");
     assert_eq!(client_session.session_id(), server_session.session_id());
     let frame = Frame { flags: 0, sequence: 41, timestamp_micros: 820_000, payload: b"authenticated semantic payload".to_vec() };
     client_session.send_frame(&frame).expect("send authenticated frame");
@@ -272,3 +280,36 @@ async fn silent_peer_does_not_block_another_peers_handshake() {
     server_session.close_and_revoke(&state, 0, b"test complete").expect("revoke B");
     silent.abort();
 }
+
+#[tokio::test]
+async fn rejected_client_certificate_identity_allocates_no_nstp_session() {
+    let (server, client) = loopback_endpoints();
+    let address = server.local_addr().expect("server address");
+    let state = Arc::new(Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8)));
+    let server_state = state.clone();
+    let server_task = tokio::spawn(async move {
+        let incoming = server.accept().await.expect("incoming");
+        let connection = incoming.await.expect("mutual TLS");
+        QuicPeer::new(connection)
+            .server_handshake_with_identity(
+                &server_state,
+                Duration::from_secs(2),
+                || 100,
+                |_verified_leaf_der| None,
+            )
+            .await
+    });
+    let connection = client.connect(address, "localhost").expect("connect")
+        .await.expect("mutual TLS client connection");
+    let peer = QuicPeer::new(connection);
+    let mut control = peer.open_control_stream().await.expect("open control stream");
+    // A client hello is required to exercise the resolver path after TLS.
+    let hello = nstp_transport_core::ClientHello::new().expect("client hello");
+    control.send_message(&hello.encode()).await.expect("send hello");
+    let result = tokio::time::timeout(Duration::from_secs(5), server_task)
+        .await.expect("server task timeout").expect("server join");
+    assert!(matches!(result, Err(nstp_transport_core::QuicTransportError::PeerIdentityRejected)));
+    assert!(state.lock().unwrap().registry().is_empty(), "rejected identity must not allocate a session");
+    peer.close(0, b"identity rejected");
+}
+
