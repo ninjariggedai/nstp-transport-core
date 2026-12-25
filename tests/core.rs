@@ -142,3 +142,35 @@ fn network_emulator_bounds_pending_queue() {
     assert_eq!(link.stats().rejected_queue_full, 1);
     assert_eq!(link.pending_len(), 1);
 }
+
+
+#[test]
+fn two_peer_harness_exchanges_frames_bidirectionally() {
+    use nstp_transport_core::TwoPeerHarness;
+    let mut peers = TwoPeerHarness::new(8);
+    peers.alice_send(20_000, vec![1, 2, 3]).unwrap();
+    peers.bob_send(21_000, vec![4, 5]).unwrap();
+
+    let at_bob = peers.bob.pop_received().unwrap();
+    assert_eq!(at_bob.sequence, 0);
+    assert_eq!(at_bob.timestamp_micros, 20_000);
+    assert_eq!(at_bob.payload, vec![1, 2, 3]);
+
+    let at_alice = peers.alice.pop_received().unwrap();
+    assert_eq!(at_alice.sequence, 0);
+    assert_eq!(at_alice.timestamp_micros, 21_000);
+    assert_eq!(at_alice.payload, vec![4, 5]);
+}
+
+#[test]
+fn two_peer_endpoint_holds_out_of_order_frames_until_gap_is_skipped() {
+    use nstp_transport_core::{PeerEndpoint, Frame, FrameCodec};
+    let mut receiver = PeerEndpoint::new(0, 4);
+    let second = FrameCodec::encode(&Frame { flags: 0, sequence: 1, timestamp_micros: 20, payload: vec![2] }).unwrap();
+    let first = FrameCodec::encode(&Frame { flags: 0, sequence: 0, timestamp_micros: 10, payload: vec![1] }).unwrap();
+    receiver.receive(&second).unwrap();
+    assert!(receiver.pop_received().is_none());
+    receiver.receive(&first).unwrap();
+    assert_eq!(receiver.pop_received().unwrap().payload, vec![1]);
+    assert_eq!(receiver.pop_received().unwrap().payload, vec![2]);
+}
