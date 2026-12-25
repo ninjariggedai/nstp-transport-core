@@ -46,7 +46,8 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
 
     let server_task = tokio::spawn(async move {
         let incoming = server.accept().await.expect("incoming connection");
-        incoming.await.expect("complete server handshake")
+        let connection = incoming.await.expect("complete server handshake");
+        (connection, server)
     });
 
     let client_connection = tokio::time::timeout(
@@ -57,10 +58,11 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
     .expect("client handshake timeout")
     .expect("client handshake");
 
-    let server_connection = tokio::time::timeout(Duration::from_secs(5), server_task)
-        .await
-        .expect("server handshake timeout")
-        .expect("server task");
+    let (server_connection, _server_endpoint) =
+        tokio::time::timeout(Duration::from_secs(5), server_task)
+            .await
+            .expect("server handshake timeout")
+            .expect("server task");
 
     let client_peer = QuicPeer::new(client_connection);
     let server_peer = QuicPeer::new(server_connection);
