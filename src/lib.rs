@@ -1,8 +1,9 @@
 //! NSTP transport primitives.
 //!
 //! This crate provides bounded framing, reordering, and in-memory session
-//! validation. It does not implement audio inference, cryptography, QUIC, TLS,
-//! token issuance, or biological/physical actuation.
+//! validation and server-assigned handshake state. It does not implement audio
+//! inference, cryptographic key exchange, QUIC/TLS endpoint setup, identity
+//! verification, or biological/physical actuation.
 
 pub mod codec;
 pub mod jitter;
