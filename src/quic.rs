@@ -149,6 +149,14 @@ impl AuthenticatedQuicPeer {
         Ok(frame)
     }
     pub fn close(&self, code: u32, reason: &[u8]) { self.peer.close(code, reason); }
+
+    /// Revoke this session before closing its QUIC connection.
+    pub fn close_and_revoke(&self, server: &mut HandshakeServer, code: u32, reason: &[u8]) -> Result<(), QuicTransportError> {
+        server.registry_mut().close(self.session_id())
+            .map_err(|error| QuicTransportError::Authorization(format!("{error:?}")))?;
+        self.peer.close(code, reason);
+        Ok(())
+    }
 }
 
 /// A reliable, ordered control channel. Each message is prefixed by a
