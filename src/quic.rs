@@ -7,6 +7,7 @@
 
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
+use zeroize::Zeroizing;
 
 use crate::handshake::AuthenticatedSession;
 use crate::{ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome, SessionError, MAX_PAYLOAD_LEN};
@@ -96,8 +97,8 @@ impl QuicPeer {
         let hello = ClientHello::new().map_err(handshake_error)?;
         let mut control = self.open_control_stream().await?;
         control.send_message(&hello.encode()).await?;
-        let response = control.receive_message().await?;
-        let welcome = ServerWelcome::decode(&response).map_err(handshake_error)?;
+        let response = Zeroizing::new(control.receive_message().await?);
+        let welcome = ServerWelcome::decode(response.as_slice()).map_err(handshake_error)?;
         if !welcome.matches_hello(&hello) {
             return Err(QuicTransportError::Handshake("server welcome did not match client nonce".to_owned()));
         }
@@ -113,7 +114,8 @@ impl QuicPeer {
         let request = control.receive_message().await?;
         let hello = ClientHello::decode(&request).map_err(handshake_error)?;
         let welcome = server.accept(&hello, now).map_err(handshake_error)?;
-        control.send_message(&welcome.encode()).await?;
+        let encoded_welcome = welcome.encode();
+        control.send_message(&encoded_welcome[..]).await?;
         let session = AuthenticatedSession::from_welcome(&welcome);
         Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
     }
