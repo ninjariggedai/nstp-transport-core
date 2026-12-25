@@ -11,6 +11,11 @@ use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::RootCertStore;
 
 fn loopback_endpoints() -> (Endpoint, Endpoint) {
+    let (server, client, _) = loopback_endpoints_with_client_certificate();
+    (server, client)
+}
+
+fn loopback_endpoints_with_client_certificate() -> (Endpoint, Endpoint, Vec<u8>) {
     // One ephemeral test CA issues distinct server- and client-auth certificates.
     let ca_key = KeyPair::generate().expect("generate test CA key");
     let mut ca_params = CertificateParams::default();
@@ -84,7 +89,7 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
     client_config.transport_config(transport);
     client.set_default_client_config(client_config);
 
-    (server, client)
+    (server, client, client_cert.der().as_ref().to_vec())
 }
 
 #[tokio::test]
@@ -147,20 +152,21 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
 
 #[tokio::test]
 async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
-    let (server, client) = loopback_endpoints();
+    let (server, client, client_certificate_der) = loopback_endpoints_with_client_certificate();
     let server_address = server.local_addr().expect("server address");
     let server_task = tokio::spawn(async move {
         let incoming = server.accept().await.expect("incoming connection");
         let connection = incoming.await.expect("complete server TLS handshake");
         let peer = QuicPeer::new(connection);
         let state = Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8));
-        let authenticated = peer.server_handshake_with_identity(
+        let mut identities = nstp_transport_core::CertificateIdentityRegistry::new(8);
+        identities.register_der(&client_certificate_der, nstp_transport_core::ParticipantId(9001))
+            .expect("register trusted test certificate fingerprint");
+        let authenticated = peer.server_handshake_with_registry(
             &state,
             Duration::from_secs(2),
             || 100,
-            |verified_leaf_der| {
-                (!verified_leaf_der.is_empty()).then_some(nstp_transport_core::ParticipantId(9001))
-            },
+            &identities,
         ).await.expect("identity-bound NSTP server handshake");
         (authenticated, state, server)
     });
