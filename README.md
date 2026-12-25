@@ -12,6 +12,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, and delivery/drop counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
+- Quinn adapter for established QUIC connections: reliable length-delimited control streams and bounded NSTP frame datagrams.
 - Integration tests for core invariants.
 
 ## Build
@@ -24,13 +25,13 @@ cargo clippy --all-targets --all-features -- -D warnings
 
 ## Security boundary
 
-This crate is not a complete network transport and is not production-ready. It does **not** implement QUIC, TLS, key exchange, token generation, persistent storage, audio inference, or a trusted identity provider.
+This crate is not a complete network transport and is not production-ready. It does **not** implement endpoint/certificate provisioning, peer identity authentication, key exchange, token generation, persistent storage, audio inference, or a trusted identity provider. The Quinn adapter uses QUIC/TLS through Quinn but assumes the caller has already established and authenticated the connection.
 
 A future network adapter must use a maintained QUIC implementation with TLS 1.3 and certificate validation; generate 32-byte session tokens with an OS-backed CSPRNG; deliver tokens only over an authenticated encrypted control channel; assign participant IDs server-side; enforce authorization before accepting datagrams; and never log tokens. Do not treat this in-memory registry as a substitute for transport encryption or durable revocation.
 
 ## Roadmap
 
-1. QUIC adapter with one reliable control stream and bounded datagram ingress (the current peer harness is in-memory only).
+1. Endpoint bootstrap and loopback integration tests for the Quinn adapter (the current adapter wraps an already-established, authenticated connection).
 2. Server-assigned participant handshake and authenticated session lifecycle.
 3. Deterministic network impairment simulator with bounded delivery scheduling and telemetry.
 4. Metrics and comparison harness for semantic frames versus conventional encoded audio.
