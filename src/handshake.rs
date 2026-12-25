@@ -7,7 +7,7 @@
 
 use getrandom::getrandom;
 use subtle::ConstantTimeEq;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
 use crate::Frame;
@@ -109,8 +109,8 @@ impl ServerWelcome {
 
     /// Encode the fixed-size server welcome. The token must travel only over
     /// the same authenticated, encrypted control stream as the client hello.
-    pub fn encode(&self) -> [u8; 124] {
-        let mut message = [0u8; 124];
+    pub fn encode(&self) -> Zeroizing<[u8; 124]> {
+        let mut message = Zeroizing::new([0u8; 124]);
         message[..4].copy_from_slice(b"NSW1");
         message[4..36].copy_from_slice(&self.client_nonce);
         message[36..68].copy_from_slice(&self.server_nonce);
