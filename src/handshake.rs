@@ -258,6 +258,12 @@ impl HandshakeServer {
         )
     }
 
+    /// Immediately invalidate every session associated with an application principal.
+    /// Active QUIC connections should also be closed by the embedding application.
+    pub fn revoke_participant(&mut self, participant: ParticipantId) -> usize {
+        self.registry.revoke_participant(participant)
+    }
+
     pub fn registry(&self) -> &SessionRegistry {
         &self.registry
     }
