@@ -174,3 +174,44 @@ fn two_peer_endpoint_holds_out_of_order_frames_until_gap_is_skipped() {
     assert_eq!(receiver.pop_received().unwrap().payload, vec![1]);
     assert_eq!(receiver.pop_received().unwrap().payload, vec![2]);
 }
+
+
+#[test]
+fn session_replay_window_accepts_reordering_once_and_rejects_old_frames() {
+    let mut registry = SessionRegistry::new(100);
+    let token = [5u8; 32];
+    registry.insert(SessionId(11), ParticipantId(11), SessionToken::from_bytes(token), 0).unwrap();
+    let mut accept = |sequence| registry.authorize_frame(SessionId(11), ParticipantId(11), &token, sequence, 1);
+    assert_eq!(accept(200), Ok(()));
+    assert_eq!(accept(199), Ok(()));
+    assert_eq!(accept(199), Err(SessionError::Replay));
+    assert_eq!(accept(200), Err(SessionError::Replay));
+    assert_eq!(accept(73), Ok(())); // 127 behind remains in the 128-frame window.
+    assert_eq!(accept(72), Err(SessionError::Replay)); // 128 behind is too old.
+    assert_eq!(accept(201), Ok(()));
+    assert_eq!(accept(199), Err(SessionError::Replay));
+    assert_eq!(accept(10_000), Ok(())); // Large forward jumps reset the bitmap safely.
+    assert_eq!(accept(9_999), Ok(()));
+    assert_eq!(accept(10_000), Err(SessionError::Replay));
+}
+
+#[test]
+fn full_jitter_buffer_reserves_recovery_slot_for_awaited_frame() {
+    let mut buffer = JitterBuffer::new(0, 2);
+    buffer.push(1, "one").unwrap();
+    buffer.push(2, "two").unwrap();
+    assert_eq!(buffer.push(3, "three"), Err(JitterError::Full));
+    buffer.push(0, "zero").unwrap();
+    assert_eq!(buffer.pop_next(), Some("zero"));
+    assert_eq!(buffer.pop_next(), Some("one"));
+    assert_eq!(buffer.pop_next(), Some("two"));
+}
+
+#[test]
+fn jitter_skip_does_not_discard_an_arrived_frame() {
+    let mut buffer = JitterBuffer::new(0, 1);
+    buffer.push(0, "ready").unwrap();
+    buffer.advance_missing();
+    assert_eq!(buffer.pop_next(), Some("ready"));
+    assert_eq!(buffer.pending_len(), 0);
+}
