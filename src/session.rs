@@ -189,6 +189,14 @@ impl SessionRegistry {
         self.sessions.remove(&id).map(|_| ()).ok_or(SessionError::UnknownSession)
     }
 
+    /// Immediately remove every live session belonging to one application principal.
+    /// Returns the number of sessions revoked; later frame authorization fails.
+    pub fn revoke_participant(&mut self, participant: ParticipantId) -> usize {
+        let before = self.sessions.len();
+        self.sessions.retain(|_, session| session.participant != participant);
+        before - self.sessions.len()
+    }
+
     pub fn close(&mut self, id: SessionId) -> Result<(), SessionError> {
         let session = self
             .sessions
@@ -264,6 +272,24 @@ mod tests {
             registry.insert(SessionId(2), ParticipantId(2), second, 0),
             Err(SessionError::CapacityReached)
         );
+    }
+
+    #[test]
+    fn revoking_a_participant_removes_all_of_their_sessions_only() {
+        let mut registry = SessionRegistry::new(30);
+        for (id, participant) in [(1, 7), (2, 7), (3, 8)] {
+            registry.insert(
+                SessionId(id),
+                ParticipantId(participant),
+                SessionToken::generate().unwrap(),
+                0,
+            ).unwrap();
+        }
+        assert_eq!(registry.revoke_participant(ParticipantId(7)), 2);
+        assert_eq!(registry.len(), 1);
+        assert_eq!(registry.revoke_participant(ParticipantId(7)), 0);
+        assert_eq!(registry.revoke_participant(ParticipantId(8)), 1);
+        assert!(registry.is_empty());
     }
 
     #[test]
