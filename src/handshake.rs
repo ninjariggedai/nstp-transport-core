@@ -15,6 +15,7 @@ pub enum HandshakeError {
     RandomGenerationFailed,
     ParticipantIdExhausted,
     SessionIdExhausted,
+    InvalidMessage,
     Session(SessionError),
 }
 
@@ -43,6 +44,24 @@ impl ClientHello {
 
     pub fn nonce(&self) -> &[u8; 32] {
         &self.nonce
+    }
+
+    /// Encode the fixed-size client hello wire message (`NSH1` + 32-byte nonce).
+    pub fn encode(&self) -> [u8; 36] {
+        let mut message = [0u8; 36];
+        message[..4].copy_from_slice(b"NSH1");
+        message[4..].copy_from_slice(&self.nonce);
+        message
+    }
+
+    /// Decode a client hello, rejecting any non-canonical length or magic.
+    pub fn decode(message: &[u8]) -> Result<Self, HandshakeError> {
+        if message.len() != 36 || &message[..4] != b"NSH1" {
+            return Err(HandshakeError::InvalidMessage);
+        }
+        let mut nonce = [0u8; 32];
+        nonce.copy_from_slice(&message[4..]);
+        Ok(Self { nonce })
     }
 }
 
@@ -84,6 +103,35 @@ impl ServerWelcome {
     /// encrypted control stream. Never log or expose it in diagnostics.
     pub fn session_token(&self) -> SessionToken {
         self.token.clone()
+    }
+
+    /// Encode the fixed-size server welcome. The token must travel only over
+    /// the same authenticated, encrypted control stream as the client hello.
+    pub fn encode(&self) -> [u8; 124] {
+        let mut message = [0u8; 124];
+        message[..4].copy_from_slice(b"NSW1");
+        message[4..36].copy_from_slice(&self.client_nonce);
+        message[36..68].copy_from_slice(&self.server_nonce);
+        message[68..76].copy_from_slice(&self.participant_id.0.to_be_bytes());
+        message[76..92].copy_from_slice(&self.session_id.0.to_be_bytes());
+        message[92..124].copy_from_slice(self.token.as_bytes());
+        message
+    }
+
+    /// Decode a fixed-size server welcome. Call `matches_hello` before use.
+    pub fn decode(message: &[u8]) -> Result<Self, HandshakeError> {
+        if message.len() != 124 || &message[..4] != b"NSW1" {
+            return Err(HandshakeError::InvalidMessage);
+        }
+        let mut client_nonce = [0u8; 32];
+        let mut server_nonce = [0u8; 32];
+        let mut token = [0u8; 32];
+        client_nonce.copy_from_slice(&message[4..36]);
+        server_nonce.copy_from_slice(&message[36..68]);
+        let participant_id = ParticipantId(u64::from_be_bytes(message[68..76].try_into().map_err(|_| HandshakeError::InvalidMessage)?));
+        let session_id = SessionId(u128::from_be_bytes(message[76..92].try_into().map_err(|_| HandshakeError::InvalidMessage)?));
+        token.copy_from_slice(&message[92..124]);
+        Ok(Self { client_nonce, server_nonce, participant_id, session_id, token: SessionToken::from_bytes(token) })
     }
 }
 
@@ -170,7 +218,7 @@ impl HandshakeServer {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClientHello, HandshakeError, HandshakeServer};
+    use super::{ClientHello, HandshakeError, HandshakeServer, ServerWelcome};
     use crate::session::{ParticipantId, SessionError};
 
     #[test]
@@ -216,6 +264,24 @@ mod tests {
         let welcome = server.accept(&hello, 0).expect("welcome");
         assert!(welcome.matches_hello(&hello));
         assert!(!welcome.matches_hello(&other));
+    }
+
+    #[test]
+    fn handshake_wire_messages_round_trip_and_reject_malformed_input() {
+        let hello = ClientHello::from_nonce([3; 32]);
+        let decoded_hello = ClientHello::decode(&hello.encode()).unwrap();
+        assert_eq!(decoded_hello, hello);
+        assert_eq!(ClientHello::decode(b"bad"), Err(HandshakeError::InvalidMessage));
+
+        let mut server = HandshakeServer::new(60, 2);
+        let welcome = server.accept(&hello, 1).unwrap();
+        let encoded = welcome.encode();
+        let decoded = ServerWelcome::decode(&encoded).unwrap();
+        assert!(decoded.matches_hello(&hello));
+        assert_eq!(decoded.participant_id(), welcome.participant_id());
+        assert_eq!(decoded.session_id(), welcome.session_id());
+        assert_eq!(decoded.session_token().as_bytes(), welcome.session_token().as_bytes());
+        assert_eq!(ServerWelcome::decode(&encoded[..123]), Err(HandshakeError::InvalidMessage));
     }
 
     #[test]
