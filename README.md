@@ -11,12 +11,12 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Constant-time token comparison via the `subtle` crate.
 - OS-CSPRNG session token generation with zeroization on drop.
 - Configurable in-memory session capacity with a hard global ceiling.
-- Replay rejection, idle expiry, explicit closure, and cleanup.
+- A 128-frame sliding anti-replay window that accepts reordered datagrams once, plus idle expiry, explicit closure, and cleanup.
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, aggregate counters, and separate semantic/classical/unclassified attempt, drop, and delivery counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
 - Quinn adapter for established QUIC connections: reliable length-delimited control streams, fixed-size hello/welcome wire messages, and bounded NSTP frame datagrams.
-- Connection-scoped session wrapper that negotiates a server-issued token over the control stream and authorizes received frame sequences against the in-memory registry.
+- Connection-scoped session wrapper that negotiates a server-issued token over the control stream and authorizes received frame sequences against the in-memory registry using a post-receive clock sample.\n- Bounded client and server NSTP handshakes with an overall timeout that closes stalled connections; server state is protected by a short-held synchronous mutex and is never locked across network waits.
 - Trusted localhost QUIC integration tests using a generated test certificate, covering control-stream exchange, session negotiation, datagram authorization, and replay rejection.
 - Integration tests for core invariants, including fixed-size handshake message validation and connection-scoped QUIC session authorization with replay rejection.
 
@@ -46,7 +46,7 @@ The v1 frame header remains 24 bytes. The existing flags byte is assigned as fol
 
 This crate is not production-ready. The client must configure trusted server-certificate validation before `client_handshake`. The server-side handshake does **not** authenticate a client identity by itself: it allocates an anonymous server-side participant/session unless the embedding application separately enforces client authentication (for example, mTLS or an authenticated application credential) before calling `server_handshake`. The localhost test validates the server certificate only. The session token is a bearer credential delivered over that TLS-protected control stream; it proves possession of the negotiated session credential, not a real-world identity.
 
-The adapter does not provision endpoints/certificates, implement a trusted identity provider, perform a key exchange beyond QUIC/TLS, persist sessions, or provide durable revocation. `AuthenticatedQuicPeer` keeps the negotiated session handle paired with its QUIC connection, and `receive_authorized_frame` checks each received frame's sequence against the server registry. The embedding application remains responsible for authenticating client identities before assigning privileges, mapping identities to authorization policy, managing endpoint lifecycle, and never logging tokens.
+The adapter does not provision endpoints/certificates, implement a trusted identity provider, perform a key exchange beyond QUIC/TLS, persist sessions, or provide durable revocation. `AuthenticatedQuicPeer` keeps the negotiated session handle paired with its QUIC connection, and `receive_authorized_frame` checks each received frame's sequence against the server registry using a clock callback invoked only after the datagram has arrived and decoded. Both NSTP handshake directions accept an overall timeout; timeout closes the stalled QUIC connection and returns `HandshakeTimeout`. The server's shared registry is locked only around synchronous state operations, never across network awaits. Tokio's `time` feature is enabled as a normal dependency. The embedding application remains responsible for authenticating client identities before assigning privileges, mapping identities to authorization policy, managing endpoint lifecycle, and never logging tokens.
 
 ## Roadmap
 
