@@ -1,1 +1,36 @@
-# nstp-transport-core
+# NSTP Transport Core
+
+A Rust foundation for a low-latency, semantic voice transport experiment. Version 0.7.1 focuses on bounded and testable protocol primitives.
+
+## Included
+
+- Versioned binary frame codec with strict size and framing validation.
+- Sequence-aware bounded jitter/reorder buffer.
+- In-memory session registry binding server-issued session IDs to participant identities.
+- Constant-time token comparison via the `subtle` crate.
+- Replay rejection, idle expiry, explicit closure, and cleanup.
+- Integration tests for core invariants.
+
+## Build
+
+```sh
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+## Security boundary
+
+This crate is not a complete network transport and is not production-ready. It does **not** implement QUIC, TLS, key exchange, token generation, persistent storage, audio inference, or a trusted identity provider.
+
+A future network adapter must use a maintained QUIC implementation with TLS 1.3 and certificate validation; generate 32-byte session tokens with an OS-backed CSPRNG; deliver tokens only over an authenticated encrypted control channel; assign participant IDs server-side; enforce authorization before accepting datagrams; and never log tokens. Do not treat this in-memory registry as a substitute for transport encryption or durable revocation.
+
+## Roadmap
+
+1. QUIC adapter with one reliable control stream and bounded datagram ingress.
+2. Server-assigned participant handshake and authenticated session lifecycle.
+3. Deterministic network impairment simulator (loss, jitter, reordering, blackout).
+4. Metrics and comparison harness for semantic frames versus conventional encoded audio.
+5. Persistence and operational hardening after threat-model review.
+
+All voice/semantic processing remains a simulation until explicitly designed and reviewed as a separate, safe subsystem.
