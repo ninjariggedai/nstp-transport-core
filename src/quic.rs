@@ -5,6 +5,9 @@
 //! does not authenticate client identity; the embedding application must do so
 //! before assigning privileges or calling `server_handshake`.
 
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
 use zeroize::Zeroizing;
@@ -27,6 +30,7 @@ pub enum QuicTransportError {
     ControlMessageTooLarge(usize),
     Handshake(String),
     Authorization(String),
+    HandshakeTimeout,
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -93,37 +97,72 @@ impl QuicPeer {
 
     /// Complete the client side of the NSTP handshake on this connection.
     /// The caller must already have validated the server's TLS identity.
-    pub async fn client_handshake(&self) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
-        let hello = ClientHello::new().map_err(handshake_error)?;
-        let mut control = self.open_control_stream().await?;
-        control.send_message(&hello.encode()).await?;
-        let response = Zeroizing::new(control.receive_message().await?);
-        let welcome = ServerWelcome::decode(response.as_slice()).map_err(handshake_error)?;
-        if !welcome.matches_hello(&hello) {
-            return Err(QuicTransportError::Handshake("server welcome did not match client nonce".to_owned()));
+    /// Complete the client handshake within the supplied overall timeout.
+    pub async fn client_handshake(&self, timeout: Duration) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
+        let result = tokio::time::timeout(timeout, async {
+            let hello = ClientHello::new().map_err(handshake_error)?;
+            let mut control = self.open_control_stream().await?;
+            control.send_message(&hello.encode()).await?;
+            let response = Zeroizing::new(control.receive_message().await?);
+            let welcome = ServerWelcome::decode(response.as_slice()).map_err(handshake_error)?;
+            if !welcome.matches_hello(&hello) {
+                return Err(QuicTransportError::Handshake("server welcome did not match client nonce".to_owned()));
+            }
+            let session = AuthenticatedSession::from_welcome(&welcome);
+            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+        }).await;
+        match result {
+            Ok(Ok(peer)) => Ok(peer),
+            Ok(Err(error)) => Err(error),
+            Err(_) => {
+                self.close(0x100, b"NSTP handshake timeout");
+                Err(QuicTransportError::HandshakeTimeout)
+            }
         }
-        let session = AuthenticatedSession::from_welcome(&welcome);
-        Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
     }
 
-    /// Complete the server side of the NSTP handshake on this connection.
+    /// Complete the server handshake within one overall timeout.
+    /// The clock is sampled after the hello arrives, immediately before allocation.
     /// This assigns an anonymous session; authenticate the client separately
     /// before calling if the session will receive identity-based privileges.
-    pub async fn server_handshake(&self, server: &mut HandshakeServer, now: u64) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
-        let mut control = self.accept_control_stream().await?;
-        let request = control.receive_message().await?;
-        let hello = ClientHello::decode(&request).map_err(handshake_error)?;
-        let welcome = server.accept(&hello, now).map_err(handshake_error)?;
-        let encoded_welcome = welcome.encode();
-        control.send_message(&encoded_welcome[..]).await?;
-        let session = AuthenticatedSession::from_welcome(&welcome);
-        Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+    pub async fn server_handshake<F>(
+        &self,
+        server: &Mutex<HandshakeServer>,
+        timeout: Duration,
+        clock: F,
+    ) -> Result<AuthenticatedQuicPeer, QuicTransportError>
+    where
+        F: FnOnce() -> u64,
+    {
+        let result = tokio::time::timeout(timeout, async {
+            let mut control = self.accept_control_stream().await?;
+            let request = control.receive_message().await?;
+            let hello = ClientHello::decode(&request).map_err(handshake_error)?;
+            let now = clock();
+            let welcome = lock(server)?.accept(&hello, now).map_err(handshake_error)?;
+            let encoded_welcome = welcome.encode();
+            control.send_message(&encoded_welcome[..]).await?;
+            let session = AuthenticatedSession::from_welcome(&welcome);
+            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+        }).await;
+        match result {
+            Ok(result) => result,
+            Err(_) => {
+                self.close(0x100, b"NSTP handshake timeout");
+                Err(QuicTransportError::HandshakeTimeout)
+            }
+        }
     }
 
     /// Close the underlying QUIC connection with an application code.
     pub fn close(&self, code: u32, reason: &[u8]) {
         self.connection.close(code.into(), reason);
     }
+}
+
+fn lock(server: &Mutex<HandshakeServer>) -> Result<MutexGuard<'_, HandshakeServer>, QuicTransportError> {
+    server.lock()
+        .map_err(|_| QuicTransportError::Authorization("session state lock poisoned".to_owned()))
 }
 
 fn handshake_error(error: HandshakeError) -> QuicTransportError {
@@ -142,17 +181,21 @@ impl AuthenticatedQuicPeer {
     pub fn session_id(&self) -> crate::SessionId { self.session.session_id() }
     pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> { self.peer.send_frame(frame) }
     /// Receive a datagram and authorize its sequence against this connection's session.
-    pub async fn receive_authorized_frame(&self, server: &mut HandshakeServer, now: u64) -> Result<Frame, QuicTransportError> {
+    pub async fn receive_authorized_frame<F>(&self, server: &Mutex<HandshakeServer>, clock: F) -> Result<Frame, QuicTransportError>
+    where
+        F: FnOnce() -> u64,
+    {
         let frame = self.peer.receive_frame().await?;
-        server.authorize_frame(&self.session, &frame, now)
+        let now = clock();
+        lock(server)?.authorize_frame(&self.session, &frame, now)
             .map_err(|error: SessionError| QuicTransportError::Authorization(format!("{error:?}")))?;
         Ok(frame)
     }
     pub fn close(&self, code: u32, reason: &[u8]) { self.peer.close(code, reason); }
 
     /// Revoke this session before closing its QUIC connection.
-    pub fn close_and_revoke(&self, server: &mut HandshakeServer, code: u32, reason: &[u8]) -> Result<(), QuicTransportError> {
-        server.registry_mut().close(self.session_id())
+    pub fn close_and_revoke(&self, server: &Mutex<HandshakeServer>, code: u32, reason: &[u8]) -> Result<(), QuicTransportError> {
+        lock(server)?.registry_mut().close(self.session_id())
             .map_err(|error| QuicTransportError::Authorization(format!("{error:?}")))?;
         self.peer.close(code, reason);
         Ok(())
