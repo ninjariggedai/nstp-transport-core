@@ -15,8 +15,8 @@ pub mod simulator;
 
 pub use codec::{frame_flags, Frame, FrameCodec, FrameError, MAX_PAYLOAD_LEN};
 pub use jitter::{JitterBuffer, JitterError, SemanticJitterBuffer};
-pub use handshake::{ClientHello, HandshakeError, HandshakeServer, ServerWelcome};
+pub use handshake::{AuthenticatedSession, ClientHello, HandshakeError, HandshakeServer, ServerWelcome};
 pub use peer::{PeerEndpoint, PeerError, TwoPeerHarness};
-pub use quic::{ControlStream, QuicPeer, QuicTransportError, MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN};
+pub use quic::{AuthenticatedQuicPeer, ControlStream, QuicPeer, QuicTransportError, MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN};
 pub use session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken, MAX_SESSION_COUNT};
 pub use simulator::{Delivery, DropReason, EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator, NetworkStats, ProfileError, TrafficClass, Transmission};
