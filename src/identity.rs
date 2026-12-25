@@ -33,9 +33,23 @@ impl CertificateFingerprint {
         &self.0
     }
 
-    /// Lowercase, colon-separated hexadecimal representation for configuration.
+    /// Lowercase hexadecimal representation for configuration.
     pub fn to_hex(&self) -> String {
         self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+
+    /// Parse exactly 64 hexadecimal characters (uppercase or lowercase).
+    pub fn from_hex(value: &str) -> Result<Self, CertificateIdentityError> {
+        if value.len() != 64 || !value.is_ascii() {
+            return Err(CertificateIdentityError::InvalidFingerprint);
+        }
+        let mut bytes = [0u8; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            let offset = index * 2;
+            *byte = u8::from_str_radix(&value[offset..offset + 2], 16)
+                .map_err(|_| CertificateIdentityError::InvalidFingerprint)?;
+        }
+        Ok(Self(bytes))
     }
 }
 
@@ -54,6 +68,7 @@ pub enum CertificateIdentityError {
     AlreadyRevoked,
     InvalidSnapshot,
     SnapshotChecksumMismatch,
+    InvalidFingerprint,
 }
 
 #[derive(Clone, Copy)]
@@ -252,6 +267,21 @@ mod tests {
         assert_eq!(identities.active_len(), 1);
         assert_eq!(identities.register_fingerprint(old, ParticipantId(42)), Err(CertificateIdentityError::FingerprintAlreadyBound));
         assert_ne!(old, new);
+    }
+
+    #[test]
+    fn fingerprint_hex_round_trips_and_rejects_malformed_input() {
+        let fingerprint = super::CertificateFingerprint::from_der(b"certificate").unwrap();
+        let encoded = fingerprint.to_hex();
+        assert_eq!(super::CertificateFingerprint::from_hex(&encoded).unwrap(), fingerprint);
+        assert_eq!(
+            super::CertificateFingerprint::from_hex(&encoded.to_uppercase()).unwrap(),
+            fingerprint
+        );
+        assert_eq!(
+            super::CertificateFingerprint::from_hex("xyz"),
+            Err(CertificateIdentityError::InvalidFingerprint)
+        );
     }
 
     #[test]
