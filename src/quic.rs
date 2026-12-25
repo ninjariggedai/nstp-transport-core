@@ -31,6 +31,8 @@ pub enum QuicTransportError {
     Handshake(String),
     Authorization(String),
     HandshakeTimeout,
+    PeerIdentityUnavailable,
+    UnsupportedPeerIdentity,
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -50,6 +52,23 @@ impl QuicPeer {
     /// endpoint setup and must be completed before calling this constructor.
     pub fn new(connection: Connection) -> Self {
         Self { connection }
+    }
+
+    /// Return the TLS-authenticated peer certificate chain as DER bytes.
+    ///
+    /// This is available only when the configured TLS policy authenticated the
+    /// peer (for example, when the server requires and validates client mTLS).
+    /// Certificate presence is not application authorization; callers must map
+    /// the verified leaf certificate to an allowed principal.
+    pub fn peer_certificate_chain(&self) -> Result<Vec<Vec<u8>>, QuicTransportError> {
+        let identity = self.connection.peer_identity()
+            .ok_or(QuicTransportError::PeerIdentityUnavailable)?;
+        let certificates = identity.downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>()
+            .map_err(|_| QuicTransportError::UnsupportedPeerIdentity)?;
+        if certificates.is_empty() {
+            return Err(QuicTransportError::PeerIdentityUnavailable);
+        }
+        Ok(certificates.iter().map(|certificate| certificate.as_ref().to_vec()).collect())
     }
 
     /// Open a bidirectional reliable stream for length-delimited control messages.
