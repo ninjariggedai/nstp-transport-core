@@ -180,6 +180,11 @@ impl SessionRegistry {
         Ok(())
     }
 
+    /// Immediately remove a session whose handshake or connection setup failed.
+    pub fn revoke(&mut self, id: SessionId) -> Result<(), SessionError> {
+        self.sessions.remove(&id).map(|_| ()).ok_or(SessionError::UnknownSession)
+    }
+
     pub fn close(&mut self, id: SessionId) -> Result<(), SessionError> {
         let session = self
             .sessions
