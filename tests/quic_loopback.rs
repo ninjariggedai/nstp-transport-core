@@ -42,7 +42,7 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
     // Quinn enables the ring provider but does not install a process-global
     // Rustls provider. Select it explicitly for these test-only endpoints.
     #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots.clone()),
         provider.clone(),
