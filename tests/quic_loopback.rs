@@ -68,10 +68,9 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
     let server_peer = QuicPeer::new(server_connection);
 
     let mut client_control = client_peer.open_control_stream().await.expect("open control stream");
-    let mut server_control = server_peer.accept_control_stream().await.expect("accept control stream");
-
     let message = b"NSTP loopback control handshake";
     client_control.send_message(message).await.expect("send control message");
+    let mut server_control = server_peer.accept_control_stream().await.expect("accept control stream");
     let received = server_control.receive_message().await.expect("receive control message");
     assert_eq!(received, message);
 
