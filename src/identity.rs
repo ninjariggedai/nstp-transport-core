@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 use crate::ParticipantId;
 
@@ -51,6 +52,8 @@ pub enum CertificateIdentityError {
     FingerprintAlreadyBound,
     UnknownFingerprint,
     AlreadyRevoked,
+    InvalidSnapshot,
+    SnapshotChecksumMismatch,
 }
 
 #[derive(Clone, Copy)]
@@ -152,6 +155,83 @@ impl CertificateIdentityRegistry {
     pub fn active_len(&self) -> usize {
         self.bindings.values().filter(|binding| !binding.revoked).count()
     }
+
+    /// Encode a deterministic, versioned snapshot suitable for storage by the
+    /// embedding application. The snapshot contains identity metadata, not
+    /// secrets; protect its integrity and access at the storage layer.
+    ///
+    /// Format: NSTI | version:u16 | count:u32 | sorted entries | SHA-256 checksum.
+    /// Each entry is fingerprint[32] | participant_id:u64 | revoked:u8.
+    pub fn encode_snapshot(&self) -> Vec<u8> {
+        let mut entries: Vec<_> = self.bindings.iter().collect();
+        entries.sort_unstable_by_key(|(fingerprint, _)| fingerprint.0);
+        let mut snapshot = Vec::with_capacity(10 + entries.len() * 41 + 32);
+        snapshot.extend_from_slice(b"NSTI");
+        snapshot.extend_from_slice(&1u16.to_be_bytes());
+        snapshot.extend_from_slice(&(entries.len() as u32).to_be_bytes());
+        for (fingerprint, binding) in entries {
+            snapshot.extend_from_slice(&fingerprint.0);
+            snapshot.extend_from_slice(&binding.participant.0.to_be_bytes());
+            snapshot.push(u8::from(binding.revoked));
+        }
+        let checksum = Sha256::digest(&snapshot);
+        snapshot.extend_from_slice(&checksum);
+        snapshot
+    }
+
+    /// Restore a registry snapshot. Rejects unknown versions, malformed or
+    /// duplicate entries, invalid flags, oversized snapshots, and corruption.
+    /// A checksum detects accidental damage; it is not a signature or MAC.
+    pub fn decode_snapshot(
+        snapshot: &[u8],
+        capacity: usize,
+    ) -> Result<Self, CertificateIdentityError> {
+        const HEADER_LEN: usize = 10;
+        const ENTRY_LEN: usize = 41;
+        const CHECKSUM_LEN: usize = 32;
+        if snapshot.len() < HEADER_LEN + CHECKSUM_LEN || &snapshot[..4] != b"NSTI" {
+            return Err(CertificateIdentityError::InvalidSnapshot);
+        }
+        let version = u16::from_be_bytes([snapshot[4], snapshot[5]]);
+        if version != 1 {
+            return Err(CertificateIdentityError::InvalidSnapshot);
+        }
+        let count = u32::from_be_bytes(snapshot[6..10].try_into().map_err(|_| CertificateIdentityError::InvalidSnapshot)?) as usize;
+        if count > capacity.clamp(1, MAX_CERTIFICATE_IDENTITIES) {
+            return Err(CertificateIdentityError::CapacityReached);
+        }
+        let expected_len = HEADER_LEN
+            .checked_add(count.checked_mul(ENTRY_LEN).ok_or(CertificateIdentityError::InvalidSnapshot)?)
+            .and_then(|length| length.checked_add(CHECKSUM_LEN))
+            .ok_or(CertificateIdentityError::InvalidSnapshot)?;
+        if snapshot.len() != expected_len {
+            return Err(CertificateIdentityError::InvalidSnapshot);
+        }
+        let checksum_offset = expected_len - CHECKSUM_LEN;
+        let checksum = Sha256::digest(&snapshot[..checksum_offset]);
+        if !bool::from(checksum.as_slice().ct_eq(&snapshot[checksum_offset..])) {
+            return Err(CertificateIdentityError::SnapshotChecksumMismatch);
+        }
+
+        let mut registry = Self::new(capacity);
+        for entry in snapshot[HEADER_LEN..checksum_offset].chunks_exact(ENTRY_LEN) {
+            let mut fingerprint_bytes = [0u8; 32];
+            fingerprint_bytes.copy_from_slice(&entry[..32]);
+            let fingerprint = CertificateFingerprint(fingerprint_bytes);
+            let participant = ParticipantId(u64::from_be_bytes(
+                entry[32..40].try_into().map_err(|_| CertificateIdentityError::InvalidSnapshot)?
+            ));
+            let revoked = match entry[40] {
+                0 => false,
+                1 => true,
+                _ => return Err(CertificateIdentityError::InvalidSnapshot),
+            };
+            if registry.bindings.insert(fingerprint, Binding { participant, revoked }).is_some() {
+                return Err(CertificateIdentityError::InvalidSnapshot);
+            }
+        }
+        Ok(registry)
+    }
 }
 
 #[cfg(test)]
@@ -172,6 +252,49 @@ mod tests {
         assert_eq!(identities.active_len(), 1);
         assert_eq!(identities.register_fingerprint(old, ParticipantId(42)), Err(CertificateIdentityError::FingerprintAlreadyBound));
         assert_ne!(old, new);
+    }
+
+    #[test]
+    fn snapshot_round_trip_preserves_rotation_and_revocation_tombstones() {
+        let mut original = CertificateIdentityRegistry::new(8);
+        let revoked = original.register_der(b"revoked cert", ParticipantId(7)).unwrap();
+        original.register_der(b"active cert", ParticipantId(7)).unwrap();
+        original.revoke(revoked).unwrap();
+
+        let encoded = original.encode_snapshot();
+        let restored = CertificateIdentityRegistry::decode_snapshot(&encoded, 8).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored.active_len(), 1);
+        assert_eq!(restored.resolve_der(b"revoked cert"), None);
+        assert_eq!(restored.resolve_der(b"active cert"), Some(ParticipantId(7)));
+        assert_eq!(encoded, restored.encode_snapshot());
+        assert_eq!(
+            restored.register_der(b"revoked cert", ParticipantId(7)),
+            Err(CertificateIdentityError::FingerprintAlreadyBound)
+        );
+    }
+
+    #[test]
+    fn snapshot_rejects_corruption_and_capacity_overflow() {
+        let mut original = CertificateIdentityRegistry::new(2);
+        original.register_der(b"one", ParticipantId(1)).unwrap();
+        original.register_der(b"two", ParticipantId(2)).unwrap();
+        let encoded = original.encode_snapshot();
+        assert_eq!(
+            CertificateIdentityRegistry::decode_snapshot(&encoded, 1).err(),
+            Some(CertificateIdentityError::CapacityReached)
+        );
+
+        let mut corrupted = encoded.clone();
+        corrupted[12] ^= 0x80;
+        assert_eq!(
+            CertificateIdentityRegistry::decode_snapshot(&corrupted, 2).err(),
+            Some(CertificateIdentityError::SnapshotChecksumMismatch)
+        );
+        assert_eq!(
+            CertificateIdentityRegistry::decode_snapshot(b"not a snapshot", 2).err(),
+            Some(CertificateIdentityError::InvalidSnapshot)
+        );
     }
 
     #[test]
