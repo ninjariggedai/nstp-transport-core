@@ -134,24 +134,34 @@ impl QuicPeer {
     where
         F: FnOnce() -> u64,
     {
+        let mut allocated_session: Option<crate::SessionId> = None;
         let result = tokio::time::timeout(timeout, async {
             let mut control = self.accept_control_stream().await?;
             let request = control.receive_message().await?;
             let hello = ClientHello::decode(&request).map_err(handshake_error)?;
             let now = clock();
             let welcome = lock(server)?.accept(&hello, now).map_err(handshake_error)?;
+            allocated_session = Some(welcome.session_id());
             let encoded_welcome = welcome.encode();
             control.send_message(&encoded_welcome[..]).await?;
             let session = AuthenticatedSession::from_welcome(&welcome);
             Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
         }).await;
-        match result {
+        let result = match result {
             Ok(result) => result,
             Err(_) => {
                 self.close(0x100, b"NSTP handshake timeout");
                 Err(QuicTransportError::HandshakeTimeout)
             }
+        };
+        if result.is_err() {
+            if let Some(session_id) = allocated_session {
+                if let Ok(mut state) = server.lock() {
+                    let _ = state.registry_mut().revoke(session_id);
+                }
+            }
         }
+        result
     }
 
     /// Close the underlying QUIC connection with an application code.
