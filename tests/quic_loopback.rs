@@ -105,7 +105,7 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
         let peer = QuicPeer::new(connection);
         let mut state = nstp_transport_core::HandshakeServer::new(60, 8);
         let authenticated = peer.server_handshake(&mut state, 100).await.expect("NSTP server handshake");
-        (authenticated, state)
+        (authenticated, state, server)
     });
     let connection = tokio::time::timeout(
         Duration::from_secs(5),
@@ -113,7 +113,7 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     ).await.expect("client TLS timeout").expect("client TLS handshake");
     let client_peer = QuicPeer::new(connection);
     let client_session = client_peer.client_handshake().await.expect("NSTP client handshake");
-    let (server_session, mut server_state) = tokio::time::timeout(Duration::from_secs(5), server_task)
+    let (server_session, mut server_state, _server_endpoint) = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await.expect("server NSTP handshake timeout").expect("server task");
     assert_eq!(client_session.participant_id(), server_session.participant_id());
     assert_eq!(client_session.session_id(), server_session.session_id());
