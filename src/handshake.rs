@@ -1,9 +1,10 @@
 //! Server-assigned session handshake state machine.
 //!
 //! This module assumes a protected QUIC/TLS channel. The client must validate
-//! the server certificate; this state machine does not authenticate client
-//! identity or establish authorization policy. It provides bounded session
-//! credentials and fixed-size wire messages, not certificate verification.
+//! the server certificate. Identity-aware acceptance binds a caller-resolved
+//! application principal to each session; certificate verification and
+//! principal policy remain at the transport/application boundary. This module
+//! provides bounded session credentials and fixed-size wire messages.
 
 use getrandom::getrandom;
 use subtle::ConstantTimeEq;
