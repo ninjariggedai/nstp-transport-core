@@ -15,5 +15,5 @@ pub use codec::{Frame, FrameCodec, FrameError, MAX_PAYLOAD_LEN};
 pub use jitter::{JitterBuffer, JitterError};
 pub use peer::{PeerEndpoint, PeerError, TwoPeerHarness};
 pub use quic::{ControlStream, QuicPeer, QuicTransportError, MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN};
-pub use session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
+pub use session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken, MAX_SESSION_COUNT};
 pub use simulator::{Delivery, DropReason, EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator, NetworkStats, ProfileError, Transmission};
