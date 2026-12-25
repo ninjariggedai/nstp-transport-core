@@ -10,14 +10,20 @@ impl<T> JitterBuffer<T> {
     pub fn push(&mut self, sequence: u64, item: T) -> Result<(), JitterError> {
         if sequence < self.next_sequence { return Err(JitterError::TooOld(sequence)); }
         if self.pending.contains_key(&sequence) { return Err(JitterError::Duplicate(sequence)); }
-        // Reserve one recovery slot for the exact frame currently blocking delivery.\n        if sequence != self.next_sequence && self.pending.len() >= self.capacity { return Err(JitterError::Full); }
+        // Reserve one recovery slot for the exact frame currently blocking delivery.
+        if sequence != self.next_sequence && self.pending.len() >= self.capacity { return Err(JitterError::Full); }
         self.pending.insert(sequence, item); Ok(())
     }
     pub fn pop_next(&mut self) -> Option<T> {
         let item = self.pending.remove(&self.next_sequence)?;
         self.next_sequence = self.next_sequence.saturating_add(1); Some(item)
     }
-    /// Skip the awaited sequence only when it has not already arrived.\n    pub fn advance_missing(&mut self) {\n        if !self.pending.contains_key(&self.next_sequence) {\n            self.next_sequence = self.next_sequence.saturating_add(1);\n        }\n    }
+    /// Skip the awaited sequence only when it has not already arrived.
+    pub fn advance_missing(&mut self) {
+        if !self.pending.contains_key(&self.next_sequence) {
+            self.next_sequence = self.next_sequence.saturating_add(1);
+        }
+    }
     pub fn pending_len(&self) -> usize { self.pending.len() }
     pub fn next_sequence(&self) -> u64 { self.next_sequence }
 }
