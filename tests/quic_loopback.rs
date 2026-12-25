@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use nstp_transport_core::{Frame, QuicPeer};
 use quinn::{ClientConfig, Endpoint, ServerConfig, TransportConfig};
-use rustls::pki_types::{PrivatePkcs8KeyDer, ServerName};
+use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::RootCertStore;
 
 fn loopback_endpoints() -> (Endpoint, Endpoint) {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
         .expect("generate test certificate");
     let certificate = certified.cert.der().clone();
-    let private_key = PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der());
+    let private_key = PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der());
 
     let mut roots = RootCertStore::empty();
     roots.add(certificate.clone()).expect("trust test certificate");
@@ -90,6 +90,6 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
     .expect("receive QUIC datagram");
     assert_eq!(received_frame, frame);
 
-    client.close(0, b"test complete");
+    client_peer.close(0, b"test complete");
     server_peer.close(0, b"test complete");
 }
