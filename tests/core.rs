@@ -230,3 +230,19 @@ fn failed_handshake_session_can_be_revoked_immediately() {
     assert_eq!(registry.revoke(SessionId(99)), Err(SessionError::UnknownSession));
     assert!(registry.is_empty());
 }
+
+
+#[test]
+fn jitter_buffer_reports_sequence_exhaustion_without_wrapping() {
+    let mut buffer = JitterBuffer::new(u64::MAX, 1);
+    buffer.push(u64::MAX, "last").unwrap();
+    assert_eq!(buffer.pop_next(), Some("last"));
+    assert!(buffer.is_exhausted());
+    assert_eq!(buffer.pop_next(), None);
+    assert_eq!(buffer.push(u64::MAX, "wrapped"), Err(JitterError::SequenceExhausted));
+
+    let mut skipped = JitterBuffer::<()>::new(u64::MAX, 1);
+    skipped.advance_missing();
+    assert!(skipped.is_exhausted());
+    assert_eq!(skipped.push(u64::MAX, ()), Err(JitterError::SequenceExhausted));
+}
