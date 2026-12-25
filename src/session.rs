@@ -30,6 +30,10 @@ impl SessionToken {
         Ok(Self(bytes))
     }
 
+    pub(crate) fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
     fn matches(&self, other: &[u8; 32]) -> bool {
         bool::from(self.0.ct_eq(other))
     }
