@@ -200,3 +200,45 @@ async fn authorization_clock_is_sampled_after_datagram_arrives() {
     assert_eq!(sampled.load(std::sync::atomic::Ordering::SeqCst), 106);
     client_session.close(0, b"test complete");
 }
+
+
+#[tokio::test]
+async fn silent_peer_does_not_block_another_peers_handshake() {
+    let (server, client) = loopback_endpoints();
+    let state = Arc::new(Mutex::new(nstp_transport_core::HandshakeServer::new(60, 8)));
+
+    let address = server.local_addr().expect("server address");
+    let (client_a, server_a) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            async { client.connect(address, "localhost").expect("connect A").await.expect("client A TLS") },
+            async { server.accept().await.expect("incoming A").await.expect("server A TLS") },
+        )
+    }).await.expect("A TLS timeout");
+    let peer_a = QuicPeer::new(server_a);
+    let shared_a = state.clone();
+    let silent = tokio::spawn(async move {
+        peer_a.server_handshake(&shared_a, Duration::from_secs(2), || 100).await
+    });
+    let _client_a = QuicPeer::new(client_a);
+
+    let (client_b, server_b) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            async { client.connect(address, "localhost").expect("connect B").await.expect("client B TLS") },
+            async { server.accept().await.expect("incoming B").await.expect("server B TLS") },
+        )
+    }).await.expect("B TLS timeout");
+    let client_b = QuicPeer::new(client_b);
+    let server_b = QuicPeer::new(server_b);
+    let server_state = state.clone();
+    let server_handshake = tokio::spawn(async move {
+        server_b.server_handshake(&server_state, Duration::from_secs(2), || 101).await
+    });
+    let client_session = client_b.client_handshake(Duration::from_secs(2)).await.expect("B client handshake");
+    let server_session = server_handshake.await.expect("B server task").expect("B server handshake");
+    assert_eq!(client_session.session_id(), server_session.session_id());
+    assert!(!silent.is_finished(), "silent peer should still be waiting independently");
+
+    client_session.close(0, b"test complete");
+    server_session.close_and_revoke(&state, 0, b"test complete").expect("revoke B");
+    silent.abort();
+}
