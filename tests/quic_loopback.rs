@@ -94,3 +94,38 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
     client_peer.close(0, b"test complete");
     server_peer.close(0, b"test complete");
 }
+
+#[tokio::test]
+async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
+    let (server, client) = loopback_endpoints();
+    let server_address = server.local_addr().expect("server address");
+    let server_task = tokio::spawn(async move {
+        let incoming = server.accept().await.expect("incoming connection");
+        let connection = incoming.await.expect("complete server TLS handshake");
+        let peer = QuicPeer::new(connection);
+        let mut state = nstp_transport_core::HandshakeServer::new(60, 8);
+        let authenticated = peer.server_handshake(&mut state, 100).await.expect("NSTP server handshake");
+        (authenticated, state)
+    });
+    let connection = tokio::time::timeout(
+        Duration::from_secs(5),
+        client.connect(server_address, "localhost").expect("start client TLS handshake"),
+    ).await.expect("client TLS timeout").expect("client TLS handshake");
+    let client_peer = QuicPeer::new(connection);
+    let client_session = client_peer.client_handshake().await.expect("NSTP client handshake");
+    let (server_session, mut server_state) = tokio::time::timeout(Duration::from_secs(5), server_task)
+        .await.expect("server NSTP handshake timeout").expect("server task");
+    assert_eq!(client_session.participant_id(), server_session.participant_id());
+    assert_eq!(client_session.session_id(), server_session.session_id());
+    let frame = Frame { flags: 0, sequence: 41, timestamp_micros: 820_000, payload: b"authenticated semantic payload".to_vec() };
+    client_session.send_frame(&frame).expect("send authenticated frame");
+    let received = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&mut server_state, 101))
+        .await.expect("authorized receive timeout").expect("authorize first frame");
+    assert_eq!(received, frame);
+    client_session.send_frame(&frame).expect("send replay frame");
+    let replay = tokio::time::timeout(Duration::from_secs(5), server_session.receive_authorized_frame(&mut server_state, 102))
+        .await.expect("replay receive timeout");
+    assert!(matches!(replay, Err(nstp_transport_core::QuicTransportError::Authorization(_))));
+    client_session.close(0, b"test complete");
+    server_session.close(0, b"test complete");
+}
