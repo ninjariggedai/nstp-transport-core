@@ -1,8 +1,9 @@
 //! QUIC adapter primitives for an already-authenticated Quinn connection.
 //!
-//! The caller is responsible for constructing the Quinn endpoint with trusted
-//! certificate validation and for authenticating/authorizing the peer before
-//! exposing this adapter to application code.
+//! The caller is responsible for endpoint configuration and identity policy.
+//! The client must validate the server certificate. The server-side handshake
+//! does not authenticate client identity; the embedding application must do so
+//! before assigning privileges or calling `server_handshake`.
 
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
@@ -104,7 +105,8 @@ impl QuicPeer {
     }
 
     /// Complete the server side of the NSTP handshake on this connection.
-    /// The caller must authenticate the remote transport identity before calling.
+    /// This assigns an anonymous session; authenticate the client separately
+    /// before calling if the session will receive identity-based privileges.
     pub async fn server_handshake(&self, server: &mut HandshakeServer, now: u64) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
         let mut control = self.accept_control_stream().await?;
         let request = control.receive_message().await?;
