@@ -336,6 +336,21 @@ mod tests {
     }
 
     #[test]
+    fn identity_bound_handshakes_keep_stable_principal_without_consuming_anonymous_ids() {
+        let hello = ClientHello::new().expect("client nonce");
+        let mut server = HandshakeServer::new(60, 4);
+        let principal = ParticipantId(9001);
+        let first = server.accept_for_participant(&hello, 1, principal).unwrap();
+        let second = server.accept_for_participant(&hello, 2, principal).unwrap();
+        assert_eq!(first.participant_id(), principal);
+        assert_eq!(second.participant_id(), principal);
+        assert_ne!(first.session_id(), second.session_id());
+
+        let anonymous = server.accept(&hello, 3).unwrap();
+        assert_eq!(anonymous.participant_id(), ParticipantId(1));
+    }
+
+    #[test]
     fn capacity_errors_are_reported_as_registry_errors() {
         let hello = ClientHello::new().expect("client nonce");
         let mut server = HandshakeServer::new(60, 1);
