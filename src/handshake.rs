@@ -40,7 +40,8 @@ impl ClientHello {
         Ok(Self { nonce })
     }
 
-    pub(crate) fn from_nonce(nonce: [u8; 32]) -> Self {
+    #[cfg(test)]
+    fn from_nonce(nonce: [u8; 32]) -> Self {
         Self { nonce }
     }
 
@@ -316,7 +317,7 @@ mod tests {
         let mut server = HandshakeServer::new(60, 2);
         let welcome = server.accept(&hello, 1).unwrap();
         let encoded = welcome.encode();
-        let decoded = ServerWelcome::decode(&encoded).unwrap();
+        let decoded = ServerWelcome::decode(&encoded[..]).unwrap();
         assert!(decoded.matches_hello(&hello));
         assert_eq!(decoded.participant_id(), welcome.participant_id());
         assert_eq!(decoded.session_id(), welcome.session_id());
