@@ -30,7 +30,6 @@ impl SessionToken {
         Ok(Self(bytes))
     }
 
-    /// Borrow the bearer credential for transport over an authenticated encrypted channel.\n    /// Never log, persist, or send these bytes over an unauthenticated connection.\n    /// Borrow the bearer credential for transport over an authenticated encrypted channel.
     /// Never log, persist, or send these bytes over an unauthenticated connection.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
