@@ -13,6 +13,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Bounded delivery scheduler with deterministic reordering, due-time polling, and delivery/drop counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
 - Quinn adapter for established QUIC connections: reliable length-delimited control streams and bounded NSTP frame datagrams.
+- Trusted localhost QUIC integration test using a generated test certificate, covering control-stream and datagram exchange.
 - Integration tests for core invariants.
 
 ## Build
@@ -31,7 +32,7 @@ A future network adapter must use a maintained QUIC implementation with TLS 1.3 
 
 ## Roadmap
 
-1. Endpoint bootstrap and loopback integration tests for the Quinn adapter (the current adapter wraps an already-established, authenticated connection).
+1. Production endpoint bootstrap and peer identity authorization (the current adapter wraps an already-established, authenticated connection; the loopback test uses an ephemeral test-only certificate).
 2. Server-assigned participant handshake and authenticated session lifecycle.
 3. Deterministic network impairment simulator with bounded delivery scheduling and telemetry.
 4. Metrics and comparison harness for semantic frames versus conventional encoded audio.
