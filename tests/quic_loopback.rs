@@ -4,27 +4,50 @@ use std::time::Duration;
 
 use nstp_transport_core::{Frame, QuicPeer};
 use quinn::{ClientConfig, Endpoint, ServerConfig, TransportConfig};
+use rcgen::{
+    BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::RootCertStore;
 
 fn loopback_endpoints() -> (Endpoint, Endpoint) {
-    let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
-        .expect("generate test certificate");
-    let certificate = certified.cert.der().clone();
-    let private_key = PrivatePkcs8KeyDer::from(certified.key_pair.serialize_der());
+    // One ephemeral test CA issues distinct server- and client-auth certificates.
+    let ca_key = KeyPair::generate().expect("generate test CA key");
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_cert = ca_params.self_signed(&ca_key).expect("self-sign test CA");
+
+    let server_key = KeyPair::generate().expect("generate server key");
+    let mut server_params =
+        CertificateParams::new(vec!["localhost".to_owned()]).expect("server certificate params");
+    server_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let server_cert = server_params
+        .signed_by(&server_key, &ca_cert, &ca_key)
+        .expect("sign server certificate");
+
+    let client_key = KeyPair::generate().expect("generate client key");
+    let mut client_params = CertificateParams::default();
+    client_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+    let client_cert = client_params
+        .signed_by(&client_key, &ca_cert, &ca_key)
+        .expect("sign client certificate");
 
     let mut roots = RootCertStore::empty();
-    roots.add(certificate.clone()).expect("trust test certificate");
+    roots.add(ca_cert.der().clone()).expect("trust test CA");
 
     let mut transport = TransportConfig::default();
     transport.datagram_receive_buffer_size(Some(1024 * 1024));
     let transport = Arc::new(transport);
 
-    let mut server_config = ServerConfig::with_single_cert(
-        vec![certificate],
-        private_key.into(),
-    )
-    .expect("configure TLS server");
+    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots.clone()))
+        .build()
+        .expect("require and verify client certificates");
+    let mut server_config = ServerConfig::with_client_cert_verifier(verifier)
+        .with_single_cert(
+            vec![server_cert.der().clone()],
+            PrivatePkcs8KeyDer::from(server_key.serialize_der()).into(),
+        )
+        .expect("configure mutual-TLS server");
     server_config.transport_config(transport.clone());
 
     let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
@@ -32,7 +55,12 @@ fn loopback_endpoints() -> (Endpoint, Endpoint) {
 
     let mut client = Endpoint::client(address).expect("bind QUIC client");
     let mut client_config = ClientConfig::with_root_certificates(Arc::new(roots))
-        .expect("configure trusted client roots");
+        .expect("configure trusted server roots")
+        .with_client_auth_cert(
+            vec![client_cert.der().clone()],
+            PrivatePkcs8KeyDer::from(client_key.serialize_der()).into(),
+        )
+        .expect("configure client certificate");
     client_config.transport_config(transport);
     client.set_default_client_config(client_config);
 
@@ -66,7 +94,8 @@ async fn trusted_loopback_exchanges_control_messages_and_frames() {
 
     let client_peer = QuicPeer::new(client_connection);
     let server_peer = QuicPeer::new(server_connection);
-    assert!(matches!(server_peer.peer_certificate_chain(), Err(nstp_transport_core::QuicTransportError::PeerIdentityUnavailable)), "server must not infer client identity when TLS did not authenticate one");
+    let peer_chain = server_peer.peer_certificate_chain().expect("mTLS-authenticated client chain");
+    assert_eq!(peer_chain.len(), 1, "client certificate chain should contain its leaf certificate");
 
     let mut client_control = client_peer.open_control_stream().await.expect("open control stream");
     let message = b"NSTP loopback control handshake";
