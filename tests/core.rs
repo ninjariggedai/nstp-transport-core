@@ -215,3 +215,18 @@ fn jitter_skip_does_not_discard_an_arrived_frame() {
     assert_eq!(buffer.pop_next(), Some("ready"));
     assert_eq!(buffer.pending_len(), 0);
 }
+
+
+#[test]
+fn failed_handshake_session_can_be_revoked_immediately() {
+    let mut registry = SessionRegistry::new(60);
+    registry.insert(
+        SessionId(99),
+        ParticipantId(99),
+        SessionToken::from_bytes([9; 32]),
+        0,
+    ).unwrap();
+    assert_eq!(registry.revoke(SessionId(99)), Ok(()));
+    assert_eq!(registry.revoke(SessionId(99)), Err(SessionError::UnknownSession));
+    assert!(registry.is_empty());
+}
