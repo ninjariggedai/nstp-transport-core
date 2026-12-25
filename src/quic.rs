@@ -1,9 +1,11 @@
 //! QUIC adapter primitives for an already-authenticated Quinn connection.
 //!
 //! The caller is responsible for endpoint configuration and identity policy.
-//! The client must validate the server certificate. The server-side handshake
-//! does not authenticate client identity; the embedding application must do so
-//! before assigning privileges or calling `server_handshake`.
+//! The client must validate the server certificate. The server must require and
+//! validate client certificates (or another trusted credential) before treating
+//! a peer as identified. The NSTP handshake itself does not authenticate client
+//! identity; applications must map the verified TLS identity to a principal
+//! before assigning privileges.
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
