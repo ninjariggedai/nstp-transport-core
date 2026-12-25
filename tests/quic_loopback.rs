@@ -319,10 +319,8 @@ async fn rejected_client_certificate_identity_allocates_no_nstp_session() {
     let connection = client.connect(address, "localhost").expect("connect")
         .await.expect("mutual TLS client connection");
     let peer = QuicPeer::new(connection);
-    let mut control = peer.open_control_stream().await.expect("open control stream");
-    // A client hello is required to exercise the resolver path after TLS.
-    let hello = nstp_transport_core::ClientHello::new().expect("client hello");
-    control.send_message(&hello.encode()).await.expect("send hello");
+    // Principal resolution happens immediately after the TLS handshake and
+    // before the server accepts an NSTP control stream or allocates a session.
     let result = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await.expect("server task timeout").expect("server join");
     assert!(matches!(result, Err(nstp_transport_core::QuicTransportError::PeerIdentityRejected)));
