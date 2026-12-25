@@ -6,7 +6,6 @@
 
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{Frame, FrameCodec, FrameError, MAX_PAYLOAD_LEN};
 
