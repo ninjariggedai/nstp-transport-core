@@ -1,8 +1,9 @@
 //! Server-assigned session handshake state machine.
 //!
-//! This module operates only after the caller has established a trusted QUIC/TLS
-//! connection and authenticated the remote endpoint. It does not authenticate
-//! certificates or serialize messages onto a network stream.
+//! This module assumes a protected QUIC/TLS channel. The client must validate
+//! the server certificate; this state machine does not authenticate client
+//! identity or establish authorization policy. It provides bounded session
+//! credentials and fixed-size wire messages, not certificate verification.
 
 use getrandom::getrandom;
 use subtle::ConstantTimeEq;
@@ -196,9 +197,10 @@ impl HandshakeServer {
         }
     }
 
-    /// Accept a hello from a peer whose QUIC/TLS identity has already been
-    /// authenticated by the caller. The returned credential must be sent only
-    /// over that same encrypted, authenticated connection.
+    /// Accept a hello received over a protected QUIC/TLS channel. This does
+    /// not authenticate the client's identity; the caller must apply its own
+    /// identity and authorization policy before granting privileges. The
+    /// returned credential must remain on this same encrypted connection.
     pub fn accept(
         &mut self,
         hello: &ClientHello,
