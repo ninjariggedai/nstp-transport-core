@@ -9,6 +9,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - In-memory session registry binding server-issued session IDs to participant identities.
 - Constant-time token comparison via the `subtle` crate.
 - Replay rejection, idle expiry, explicit closure, and cleanup.
+- Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Integration tests for core invariants.
 
 ## Build
