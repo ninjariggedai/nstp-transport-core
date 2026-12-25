@@ -258,6 +258,16 @@ impl QuicPeer {
         result
     }
 
+    /// Invalidate all sessions for a principal across this server's registry.
+    /// The embedding application must additionally close that principal's active
+    /// QUIC connections if immediate transport teardown is required.
+    pub fn revoke_principal_sessions(
+        server: &Mutex<HandshakeServer>,
+        participant: crate::ParticipantId,
+    ) -> Result<usize, QuicTransportError> {
+        Ok(lock(server)?.revoke_participant(participant))
+    }
+
     /// Close the underlying QUIC connection with an application code.
     pub fn close(&self, code: u32, reason: &[u8]) {
         self.connection.close(code.into(), reason);
