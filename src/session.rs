@@ -59,6 +59,7 @@ pub enum SessionError {
     Unauthorized,
     Replay,
     Expired,
+    ClockRegression,
     CapacityReached,
     RandomGenerationFailed,
 }
@@ -166,7 +167,10 @@ impl SessionRegistry {
         if session.closed {
             return Err(SessionError::Closed);
         }
-        if now.saturating_sub(session.last_seen) > self.idle_timeout {
+        if now < session.last_seen {
+            return Err(SessionError::ClockRegression);
+        }
+        if now - session.last_seen > self.idle_timeout {
             session.closed = true;
             return Err(SessionError::Expired);
         }
@@ -198,7 +202,7 @@ impl SessionRegistry {
         let before = self.sessions.len();
         self.sessions
             .retain(|_, session| {
-                !session.closed && now.saturating_sub(session.last_seen) <= self.idle_timeout
+                !session.closed && now >= session.last_seen && now - session.last_seen <= self.idle_timeout
             });
         before - self.sessions.len()
     }
@@ -228,6 +232,22 @@ mod tests {
             .expect("insert session");
         assert_eq!(
             registry.authorize_frame(SessionId(1), ParticipantId(7), &token_bytes, 1, 101),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn clock_regression_does_not_refresh_or_authorize_session() {
+        let token = SessionToken::generate().expect("token");
+        let bytes = *token.as_bytes();
+        let mut registry = SessionRegistry::new(30);
+        registry.insert(SessionId(9), ParticipantId(2), token, 100).unwrap();
+        assert_eq!(
+            registry.authorize_frame(SessionId(9), ParticipantId(2), &bytes, 1, 99),
+            Err(SessionError::ClockRegression)
+        );
+        assert_eq!(
+            registry.authorize_frame(SessionId(9), ParticipantId(2), &bytes, 1, 100),
             Ok(())
         );
     }
