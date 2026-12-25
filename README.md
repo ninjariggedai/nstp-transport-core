@@ -4,8 +4,8 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 
 ## Included
 
-- Versioned binary frame codec with strict size and framing validation.
-- Sequence-aware bounded jitter/reorder buffer.
+- Versioned binary frame codec with strict size and framing validation; stable flag bits classify reliable-path preference, semantic payloads, and four priority levels without changing the v1 header.
+- Sequence-aware bounded jitter/reorder buffer plus a semantic-aware wrapper that preserves strict in-order delivery and exposes classification metadata.
 - In-memory session registry binding server-issued session IDs to participant identities.
 - Server-side handshake state machine issuing unique participant/session identities, fresh nonces, and OS-random bearer tokens after transport authentication.
 - Constant-time token comparison via the `subtle` crate.
@@ -13,7 +13,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Configurable in-memory session capacity with a hard global ceiling.
 - Replay rejection, idle expiry, explicit closure, and cleanup.
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
-- Bounded delivery scheduler with deterministic reordering, due-time polling, and delivery/drop counters.
+- Bounded delivery scheduler with deterministic reordering, due-time polling, aggregate counters, and separate semantic/classical/unclassified attempt, drop, and delivery counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
 - Quinn adapter for established QUIC connections: reliable length-delimited control streams and bounded NSTP frame datagrams.
 - Trusted localhost QUIC integration test using a generated test certificate, covering control-stream and datagram exchange.
@@ -26,6 +26,10 @@ cargo fmt --check
 cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 ```
+
+## Semantic framing and telemetry
+
+The v1 frame header remains 24 bytes. The existing flags byte is assigned as follows: bit 0 `RELIABLE` (a path preference only; it does not make a QUIC datagram reliable), bit 1 `SEMANTIC`, and bits 2–3 priority class 0–3. Higher bits remain reserved for future use. The codec preserves the full flags byte and does not currently reject unknown bits. Semantic classification is metadata, not payload validation, trust, or authorization. The impairment simulator classifies only successfully decoded NSTP frames; malformed or non-NSTP payloads are counted as unclassified. Priority does not currently reorder, skip, or preempt frames. The jitter wrapper remains strictly sequence ordered.
 
 ## Security boundary
 
