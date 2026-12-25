@@ -7,6 +7,7 @@
 //! identity; applications must map the verified TLS identity to a principal
 //! before assigning privileges.
 
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -36,6 +37,8 @@ pub enum QuicTransportError {
     PeerIdentityUnavailable,
     UnsupportedPeerIdentity,
     PeerIdentityRejected,
+    ConnectionRegistryFull,
+    DuplicateManagedConnection,
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -259,13 +262,29 @@ impl QuicPeer {
     }
 
     /// Invalidate all sessions for a principal across this server's registry.
-    /// The embedding application must additionally close that principal's active
-    /// QUIC connections if immediate transport teardown is required.
+    /// Use `revoke_principal` with a managed connection registry when active
+    /// QUIC connections must also be closed immediately.
     pub fn revoke_principal_sessions(
         server: &Mutex<HandshakeServer>,
         participant: crate::ParticipantId,
     ) -> Result<usize, QuicTransportError> {
         Ok(lock(server)?.revoke_participant(participant))
+    }
+
+    /// Close all tracked connections for a principal, then invalidate every
+    /// session for that principal. Register each authenticated peer immediately
+    /// after its identity-bound handshake succeeds.
+    pub fn revoke_principal(
+        server: &Mutex<HandshakeServer>,
+        connections: &Mutex<ManagedConnectionRegistry>,
+        participant: crate::ParticipantId,
+        code: u32,
+        reason: &[u8],
+    ) -> Result<usize, QuicTransportError> {
+        let closed = lock_connections(connections)?
+            .revoke_participant(participant, code, reason);
+        let _ = lock(server)?.revoke_participant(participant);
+        Ok(closed)
     }
 
     /// Close the underlying QUIC connection with an application code.
@@ -281,6 +300,94 @@ fn lock(server: &Mutex<HandshakeServer>) -> Result<MutexGuard<'_, HandshakeServe
 
 fn handshake_error(error: HandshakeError) -> QuicTransportError {
     QuicTransportError::Handshake(format!("{error:?}"))
+}
+
+/// Hard upper bound for application-managed active QUIC connections.
+pub const MAX_MANAGED_CONNECTIONS: usize = 4096;
+
+/// Tracks live QUIC connections by authenticated session and application principal.
+///
+/// Registration is explicit: call `register_connection` after a successful
+/// identity-bound handshake. The registry holds cloned Quinn connection handles,
+/// not session tokens. Unregister on normal disconnect; principal revocation
+/// closes and removes every tracked connection for that principal.
+pub struct ManagedConnectionRegistry {
+    connections: HashMap<crate::SessionId, (crate::ParticipantId, Connection)>,
+    capacity: usize,
+}
+
+impl Default for ManagedConnectionRegistry {
+    fn default() -> Self {
+        Self::new(MAX_MANAGED_CONNECTIONS)
+    }
+}
+
+impl ManagedConnectionRegistry {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            connections: HashMap::new(),
+            capacity: capacity.clamp(1, MAX_MANAGED_CONNECTIONS),
+        }
+    }
+
+    pub fn register_connection(
+        &mut self,
+        peer: &AuthenticatedQuicPeer,
+    ) -> Result<(), QuicTransportError> {
+        let session_id = peer.session_id();
+        if self.connections.contains_key(&session_id) {
+            return Err(QuicTransportError::DuplicateManagedConnection);
+        }
+        if self.connections.len() >= self.capacity {
+            return Err(QuicTransportError::ConnectionRegistryFull);
+        }
+        self.connections.insert(
+            session_id,
+            (peer.participant_id(), peer.peer.connection.clone()),
+        );
+        Ok(())
+    }
+
+    /// Remove a connection from tracking after normal transport shutdown.
+    pub fn unregister(&mut self, session_id: crate::SessionId) -> bool {
+        self.connections.remove(&session_id).is_some()
+    }
+
+    /// Close and remove all connections belonging to a principal.
+    pub fn revoke_participant(
+        &mut self,
+        participant: crate::ParticipantId,
+        code: u32,
+        reason: &[u8],
+    ) -> usize {
+        let mut removed = 0;
+        self.connections.retain(|_, (owner, connection)| {
+            if *owner == participant {
+                connection.close(code.into(), reason);
+                removed += 1;
+                false
+            } else {
+                true
+            }
+        });
+        removed
+    }
+
+    pub fn len(&self) -> usize {
+        self.connections.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.connections.is_empty()
+    }
+}
+
+fn lock_connections(
+    connections: &Mutex<ManagedConnectionRegistry>,
+) -> Result<MutexGuard<'_, ManagedConnectionRegistry>, QuicTransportError> {
+    connections.lock().map_err(|_| {
+        QuicTransportError::Authorization("connection registry lock poisoned".to_owned())
+    })
 }
 
 /// A QUIC peer paired with the session negotiated on that exact connection.
@@ -306,6 +413,22 @@ impl AuthenticatedQuicPeer {
         Ok(frame)
     }
     pub fn close(&self, code: u32, reason: &[u8]) { self.peer.close(code, reason); }
+
+    /// Add this authenticated connection to the application's managed registry.
+    pub fn register_connection(
+        &self,
+        registry: &Mutex<ManagedConnectionRegistry>,
+    ) -> Result<(), QuicTransportError> {
+        lock_connections(registry)?.register_connection(self)
+    }
+
+    /// Remove this connection from a managed registry.
+    pub fn unregister_connection(
+        &self,
+        registry: &Mutex<ManagedConnectionRegistry>,
+    ) -> Result<bool, QuicTransportError> {
+        Ok(lock_connections(registry)?.unregister(self.session_id()))
+    }
 
     /// Revoke this session before closing its QUIC connection.
     pub fn close_and_revoke(&self, server: &Mutex<HandshakeServer>, code: u32, reason: &[u8]) -> Result<(), QuicTransportError> {
@@ -359,7 +482,7 @@ impl ControlStream {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN};
+    use super::{MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN, MAX_MANAGED_CONNECTIONS};
 
     #[test]
     fn frame_bound_matches_codec_header_and_payload_limits() {
@@ -369,5 +492,10 @@ mod tests {
     #[test]
     fn control_message_limit_is_bounded() {
         assert_eq!(MAX_CONTROL_MESSAGE_LEN, 16 * 1024);
+    }
+
+    #[test]
+    fn managed_connection_capacity_is_bounded() {
+        assert_eq!(MAX_MANAGED_CONNECTIONS, 4096);
     }
 }
