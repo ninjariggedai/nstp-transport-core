@@ -9,6 +9,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 use crate::session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
+use crate::Frame;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandshakeError {
@@ -153,6 +154,32 @@ impl std::fmt::Debug for ServerWelcome {
     }
 }
 
+/// Credentials and server-assigned identity resulting from one completed handshake.
+/// Keep this value paired with the QUIC connection on which it was negotiated.
+pub struct AuthenticatedSession {
+    participant_id: ParticipantId,
+    session_id: SessionId,
+    token: SessionToken,
+}
+
+impl AuthenticatedSession {
+    pub fn participant_id(&self) -> ParticipantId { self.participant_id }
+    pub fn session_id(&self) -> SessionId { self.session_id }
+    pub(crate) fn from_welcome(welcome: &ServerWelcome) -> Self {
+        Self { participant_id: welcome.participant_id, session_id: welcome.session_id, token: welcome.session_token() }
+    }
+}
+
+impl std::fmt::Debug for AuthenticatedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthenticatedSession")
+            .field("participant_id", &self.participant_id)
+            .field("session_id", &self.session_id)
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
+}
+
 /// Allocates participant/session identities and stores the corresponding token.
 pub struct HandshakeServer {
     registry: SessionRegistry,
@@ -205,6 +232,17 @@ impl HandshakeServer {
             session_id,
             token,
         })
+    }
+
+    /// Authorize a frame against the credentials created for this authenticated connection.
+    pub fn authorize_frame(&mut self, session: &AuthenticatedSession, frame: &Frame, now: u64) -> Result<(), SessionError> {
+        self.registry.authorize_frame(
+            session.session_id,
+            session.participant_id,
+            session.token.as_bytes(),
+            frame.sequence,
+            now,
+        )
     }
 
     pub fn registry(&self) -> &SessionRegistry {
