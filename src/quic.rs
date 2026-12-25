@@ -7,7 +7,7 @@
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
 
-use crate::{Frame, FrameCodec, FrameError, MAX_PAYLOAD_LEN};
+use crate::{AuthenticatedSession, ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome, SessionError, MAX_PAYLOAD_LEN};
 
 /// Maximum encoded NSTP frame size (24-byte header plus maximum payload).
 pub const MAX_ENCODED_FRAME_LEN: usize = 24 + MAX_PAYLOAD_LEN;
@@ -22,6 +22,8 @@ pub enum QuicTransportError {
     DatagramUnsupported,
     DatagramTooLarge { actual: usize, maximum: usize },
     ControlMessageTooLarge(usize),
+    Handshake(String),
+    Authorization(String),
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -86,10 +88,62 @@ impl QuicPeer {
         Ok(FrameCodec::decode(&datagram)?)
     }
 
+    /// Complete the client side of the NSTP handshake on this connection.
+    /// The caller must already have validated the server's TLS identity.
+    pub async fn client_handshake(&self) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
+        let hello = ClientHello::new().map_err(handshake_error)?;
+        let mut control = self.open_control_stream().await?;
+        control.send_message(&hello.encode()).await?;
+        let response = control.receive_message().await?;
+        let welcome = ServerWelcome::decode(&response).map_err(handshake_error)?;
+        if !welcome.matches_hello(&hello) {
+            return Err(QuicTransportError::Handshake("server welcome did not match client nonce".to_owned()));
+        }
+        let session = AuthenticatedSession::from_welcome(&welcome);
+        Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+    }
+
+    /// Complete the server side of the NSTP handshake on this connection.
+    /// The caller must authenticate the remote transport identity before calling.
+    pub async fn server_handshake(&self, server: &mut HandshakeServer, now: u64) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
+        let mut control = self.accept_control_stream().await?;
+        let request = control.receive_message().await?;
+        let hello = ClientHello::decode(&request).map_err(handshake_error)?;
+        let welcome = server.accept(&hello, now).map_err(handshake_error)?;
+        control.send_message(&welcome.encode()).await?;
+        let session = AuthenticatedSession::from_welcome(&welcome);
+        Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
+    }
+
     /// Close the underlying QUIC connection with an application code.
     pub fn close(&self, code: u32, reason: &[u8]) {
         self.connection.close(code.into(), reason);
     }
+}
+
+fn handshake_error(error: HandshakeError) -> QuicTransportError {
+    QuicTransportError::Handshake(format!("{error:?}"))
+}
+
+/// A QUIC peer paired with the session negotiated on that exact connection.
+/// The session token is intentionally not exposed through this wrapper.
+pub struct AuthenticatedQuicPeer {
+    peer: QuicPeer,
+    session: AuthenticatedSession,
+}
+
+impl AuthenticatedQuicPeer {
+    pub fn participant_id(&self) -> crate::ParticipantId { self.session.participant_id() }
+    pub fn session_id(&self) -> crate::SessionId { self.session.session_id() }
+    pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> { self.peer.send_frame(frame) }
+    /// Receive a datagram and authorize its sequence against this connection's session.
+    pub async fn receive_authorized_frame(&self, server: &mut HandshakeServer, now: u64) -> Result<Frame, QuicTransportError> {
+        let frame = self.peer.receive_frame().await?;
+        server.authorize_frame(&self.session, &frame, now)
+            .map_err(|error: SessionError| QuicTransportError::Authorization(format!("{error:?}")))?;
+        Ok(frame)
+    }
+    pub fn close(&self, code: u32, reason: &[u8]) { self.peer.close(code, reason); }
 }
 
 /// A reliable, ordered control channel. Each message is prefixed by a
