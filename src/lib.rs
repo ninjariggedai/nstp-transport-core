@@ -12,4 +12,4 @@ pub mod simulator;
 pub use codec::{Frame, FrameCodec, FrameError, MAX_PAYLOAD_LEN};
 pub use jitter::{JitterBuffer, JitterError};
 pub use session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
-pub use simulator::{DropReason, NetworkProfile, NetworkSimulator, ProfileError, Transmission};
+pub use simulator::{Delivery, DropReason, EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator, NetworkStats, ProfileError, Transmission};
