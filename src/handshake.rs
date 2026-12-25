@@ -208,13 +208,23 @@ impl HandshakeServer {
         now: u64,
     ) -> Result<ServerWelcome, HandshakeError> {
         let participant_id = ParticipantId(self.next_participant_id);
-        let session_id = SessionId(self.next_session_id);
-        let next_participant_id = self
-            .next_participant_id
+        self.next_participant_id = self.next_participant_id
             .checked_add(1)
             .ok_or(HandshakeError::ParticipantIdExhausted)?;
-        let next_session_id = self
-            .next_session_id
+        self.accept_for_participant(hello, now, participant_id)
+    }
+
+    /// Allocate a session for an application principal resolved from a verified
+    /// transport identity. The caller must only pass a principal after its
+    /// certificate/credential policy has succeeded.
+    pub fn accept_for_participant(
+        &mut self,
+        hello: &ClientHello,
+        now: u64,
+        participant_id: ParticipantId,
+    ) -> Result<ServerWelcome, HandshakeError> {
+        let session_id = SessionId(self.next_session_id);
+        let next_session_id = self.next_session_id
             .checked_add(1)
             .ok_or(HandshakeError::SessionIdExhausted)?;
 
@@ -222,10 +232,7 @@ impl HandshakeServer {
         let mut server_nonce = [0u8; 32];
         getrandom(&mut server_nonce).map_err(|_| HandshakeError::RandomGenerationFailed)?;
 
-        self.registry
-            .insert(session_id, participant_id, token.clone(), now)?;
-
-        self.next_participant_id = next_participant_id;
+        self.registry.insert(session_id, participant_id, token.clone(), now)?;
         self.next_session_id = next_session_id;
 
         Ok(ServerWelcome {
