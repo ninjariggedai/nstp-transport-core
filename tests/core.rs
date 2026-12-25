@@ -114,3 +114,31 @@ fn network_profile_rejects_invalid_ranges() {
     assert!(matches!(NetworkProfile::new(0, 0, Some((9, 2))), Err(ProfileError::InvalidBlackout)));
     assert!(matches!(NetworkProfile::new(0, 60001, None), Err(ProfileError::JitterOutOfRange)));
 }
+
+
+#[test]
+fn network_emulator_delivers_in_due_time_order_and_tracks_metrics() {
+    use nstp_transport_core::{NetworkEmulator, NetworkProfile, NetworkSimulator};
+    let simulator = NetworkSimulator::new(NetworkProfile::new(0, 0, None).unwrap(), 5);
+    let mut link = NetworkEmulator::new(simulator, 4);
+    link.send(20, vec![2, 2]).unwrap();
+    link.send(10, vec![1]).unwrap();
+    assert!(link.poll_due(9).is_empty());
+    let due = link.poll_due(20);
+    assert_eq!(due.iter().map(|d| d.payload.clone()).collect::<Vec<_>>(), vec![vec![1], vec![2, 2]]);
+    assert_eq!(link.stats().attempted, 2);
+    assert_eq!(link.stats().delivered, 2);
+    assert_eq!(link.stats().delivered_bytes, 3);
+    assert_eq!(link.pending_len(), 0);
+}
+
+#[test]
+fn network_emulator_bounds_pending_queue() {
+    use nstp_transport_core::{EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator};
+    let simulator = NetworkSimulator::new(NetworkProfile::new(0, 0, None).unwrap(), 11);
+    let mut link = NetworkEmulator::new(simulator, 1);
+    link.send(0, vec![1]).unwrap();
+    assert_eq!(link.send(1, vec![2]), Err(EnqueueError::QueueFull));
+    assert_eq!(link.stats().rejected_queue_full, 1);
+    assert_eq!(link.pending_len(), 1);
+}
