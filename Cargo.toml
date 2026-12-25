@@ -8,6 +8,7 @@ description = "A safe, bounded core for simulated neural-semantic voice transpor
 
 [dependencies]
 subtle = "2.6"
+sha2 = "0.10"
 getrandom = "0.2"
 zeroize = "1.8"
 bytes = "1"
