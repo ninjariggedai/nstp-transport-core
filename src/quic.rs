@@ -8,7 +8,8 @@
 use bytes::Bytes;
 use quinn::{Connection, RecvStream, SendStream};
 
-use crate::{AuthenticatedSession, ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome, SessionError, MAX_PAYLOAD_LEN};
+use crate::handshake::AuthenticatedSession;
+use crate::{ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome, SessionError, MAX_PAYLOAD_LEN};
 
 /// Maximum encoded NSTP frame size (24-byte header plus maximum payload).
 pub const MAX_ENCODED_FRAME_LEN: usize = 24 + MAX_PAYLOAD_LEN;
