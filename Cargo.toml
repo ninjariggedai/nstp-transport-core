@@ -8,6 +8,8 @@ description = "A safe, bounded core for simulated neural-semantic voice transpor
 
 [dependencies]
 subtle = "2.6"
+getrandom = "0.2"
+zeroize = "1.8"
 bytes = "1"
 quinn = { version = "0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "1", features = ["io-util"] }
