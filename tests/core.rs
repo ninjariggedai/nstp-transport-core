@@ -72,3 +72,45 @@ fn session_expires_and_can_be_closed() {
     assert_eq!(registry.remove_expired(16), 1);
     assert!(registry.is_empty());
 }
+
+#[test]
+fn network_simulator_repeats_seeded_impairment() {
+    use nstp_transport_core::{NetworkProfile, NetworkSimulator, Transmission};
+
+    let profile_a = NetworkProfile::new(0, 25, None).unwrap();
+    let profile_b = NetworkProfile::new(0, 25, None).unwrap();
+    let mut a = NetworkSimulator::new(profile_a, 12345);
+    let mut b = NetworkSimulator::new(profile_b, 12345);
+
+    for tick in 0..32 {
+        assert_eq!(a.transmit(tick * 20, vec![tick as u8]),
+                   b.transmit(tick * 20, vec![tick as u8]));
+    }
+
+    let profile = NetworkProfile::new(0, 0, None).unwrap();
+    let mut no_impairment = NetworkSimulator::new(profile, 7);
+    assert_eq!(no_impairment.transmit(100, vec![1]),
+               Transmission::Scheduled { deliver_at: 100, payload: vec![1] });
+}
+
+#[test]
+fn network_simulator_models_loss_and_blackout() {
+    use nstp_transport_core::{DropReason, NetworkProfile, NetworkSimulator, Transmission};
+
+    let blackout = NetworkProfile::new(0, 0, Some((200, 450))).unwrap();
+    let mut sim = NetworkSimulator::new(blackout, 99);
+    assert_eq!(sim.transmit(250, vec![1]), Transmission::Dropped(DropReason::Blackout));
+    assert!(matches!(sim.transmit(451, vec![2]), Transmission::Scheduled { .. }));
+
+    let total_loss = NetworkProfile::new(1000, 0, None).unwrap();
+    let mut lossy = NetworkSimulator::new(total_loss, 99);
+    assert_eq!(lossy.transmit(0, vec![3]), Transmission::Dropped(DropReason::RandomLoss));
+}
+
+#[test]
+fn network_profile_rejects_invalid_ranges() {
+    use nstp_transport_core::{NetworkProfile, ProfileError};
+    assert!(matches!(NetworkProfile::new(1001, 0, None), Err(ProfileError::LossOutOfRange)));
+    assert!(matches!(NetworkProfile::new(0, 0, Some((9, 2))), Err(ProfileError::InvalidBlackout)));
+    assert!(matches!(NetworkProfile::new(0, 60001, None), Err(ProfileError::JitterOutOfRange)));
+}
