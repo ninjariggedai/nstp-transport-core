@@ -188,8 +188,10 @@ jobs:
             You are the autonomous development controller for ${{ github.repository }}.
             Read AGENTS.md, CLAUDE.md if present, .claude/README.md if present, and every
             relevant specialist definition in .claude/agents/.
-            First inspect open PRs and their latest CI results. If an implementation PR is
-            already open, do not start another backlog item. Check out that PR branch, repair
+            First inspect open PRs and their latest CI results. PR #7 is the active D1 item and must
+            be processed first. PR #4 is a stale orchestration proposal superseded by this
+            pipeline; do not merge it blindly or let it block the ordered transport backlog.
+            If an implementation PR is already open, do not start another backlog item. Check out that PR branch, repair
             failed checks or address review findings, and rerun all required checks. If CI is
             green, invoke a distinct reviewer subagent and have it independently review the
             full diff. Merge that PR with gh only if the reviewer approves and the head SHA
