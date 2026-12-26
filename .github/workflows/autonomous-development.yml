@@ -165,9 +165,14 @@ jobs:
             You are the autonomous development controller for ${{ github.repository }}.
             Read AGENTS.md, CLAUDE.md if present, .claude/README.md if present, and every
             relevant specialist definition in .claude/agents/.
-            First inspect open PRs. If any implementation PR is open, do not start another
-            backlog item; report that it is awaiting validation/review/merge.
-            Otherwise select the earliest uncompleted, unblocked backlog item.
+            First inspect open PRs and their latest CI results. If an implementation PR is
+            already open, do not start another backlog item. Check out that PR branch, repair
+            failed checks or address review findings, and rerun all required checks. If CI is
+            green, invoke a distinct reviewer subagent and have it independently review the
+            full diff. Merge that PR with gh only if the reviewer approves and the head SHA
+            has not changed since validation. Then stop; the merge event will start the next
+            controller run. If no implementation PR is open, select the earliest uncompleted,
+            unblocked backlog item.
             Use the appropriate specialist agent through Claude Code's Task/subagent
             mechanism for implementation, and use a separate reviewer subagent for review.
             Do not simulate delegation: if subagents cannot be launched, stop and report it.
@@ -182,5 +187,5 @@ jobs:
             independent specialist review. Block only when no safe option can be justified
             or required credentials/runtime are unavailable.
           claude_args: |
-            --max-turns 90
+            --max-turns 110
             --permission-mode auto
