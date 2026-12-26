@@ -16,6 +16,7 @@ use quinn::{Connection, RecvStream, SendStream};
 use zeroize::Zeroizing;
 
 use crate::handshake::AuthenticatedSession;
+use crate::session::ReplayWindow;
 use crate::{
     ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome,
     SessionError, MAX_PAYLOAD_LEN,
@@ -164,6 +165,7 @@ impl QuicPeer {
             Ok(AuthenticatedQuicPeer {
                 peer: self.clone(),
                 session,
+                inbound_replay: Mutex::new(ReplayWindow::default()),
             })
         })
         .await;
@@ -204,6 +206,7 @@ impl QuicPeer {
             Ok(AuthenticatedQuicPeer {
                 peer: self.clone(),
                 session,
+                inbound_replay: Mutex::new(ReplayWindow::default()),
             })
         })
         .await;
@@ -288,6 +291,7 @@ impl QuicPeer {
             Ok(AuthenticatedQuicPeer {
                 peer: self.clone(),
                 session,
+                inbound_replay: Mutex::new(ReplayWindow::default()),
             })
         })
         .await;
@@ -460,6 +464,8 @@ fn lock_connections(
 pub struct AuthenticatedQuicPeer {
     peer: QuicPeer,
     session: AuthenticatedSession,
+    // Client-side receive replay state is independent of the server registry.
+    inbound_replay: Mutex<ReplayWindow>,
 }
 
 impl AuthenticatedQuicPeer {
@@ -471,6 +477,22 @@ impl AuthenticatedQuicPeer {
     }
     pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> {
         self.peer.send_frame(frame)
+    }
+
+    /// Receive a frame and enforce the session's local sliding anti-replay window.
+    /// Use this on the client receive path; the server-side path additionally
+    /// validates the bearer token and session lifetime against its registry.
+    pub async fn receive_replay_protected_frame(
+        &self,
+    ) -> Result<Frame, QuicTransportError> {
+        let frame = self.peer.receive_frame().await?;
+        let mut replay = self.inbound_replay.lock().map_err(|_| {
+            QuicTransportError::Authorization("client replay state lock poisoned".to_owned())
+        })?;
+        if !replay.accept(frame.sequence) {
+            return Err(QuicTransportError::Authorization("Replay".to_owned()));
+        }
+        Ok(frame)
     }
     /// Receive a datagram and authorize its sequence against this connection's session.
     pub async fn receive_authorized_frame<F>(
