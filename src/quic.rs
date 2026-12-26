@@ -7,7 +7,7 @@
 //! identity; applications must map the verified TLS identity to a principal
 //! before assigning privileges.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -42,7 +42,6 @@ pub enum QuicTransportError {
     PeerIdentityRejected,
     ConnectionRegistryFull,
     DuplicateManagedConnection,
-    ParticipantRevoked,
 }
 
 impl From<FrameError> for QuicTransportError {
@@ -360,12 +359,8 @@ pub const MAX_MANAGED_CONNECTIONS: usize = 4096;
 /// identity-bound handshake. The registry holds cloned Quinn connection handles,
 /// not session tokens. Unregister on normal disconnect; principal revocation
 /// closes and removes every tracked connection for that principal.
-const MAX_MANAGED_REVOKED_PARTICIPANTS: usize = 4096;
-
 pub struct ManagedConnectionRegistry {
     connections: HashMap<crate::SessionId, (crate::ParticipantId, Connection)>,
-    revoked_participants: HashSet<crate::ParticipantId>,
-    deny_all_participants: bool,
     capacity: usize,
 }
 
@@ -379,8 +374,6 @@ impl ManagedConnectionRegistry {
     pub fn new(capacity: usize) -> Self {
         Self {
             connections: HashMap::new(),
-            revoked_participants: HashSet::new(),
-            deny_all_participants: false,
             capacity: capacity.clamp(1, MAX_MANAGED_CONNECTIONS),
         }
     }
@@ -390,11 +383,6 @@ impl ManagedConnectionRegistry {
         peer: &AuthenticatedQuicPeer,
     ) -> Result<(), QuicTransportError> {
         let session_id = peer.session_id();
-        let participant = peer.participant_id();
-        if self.deny_all_participants || self.revoked_participants.contains(&participant) {
-            peer.close(0x102, b"principal revoked");
-            return Err(QuicTransportError::ParticipantRevoked);
-        }
         if self.connections.contains_key(&session_id) {
             return Err(QuicTransportError::DuplicateManagedConnection);
         }
@@ -403,7 +391,7 @@ impl ManagedConnectionRegistry {
         }
         self.connections.insert(
             session_id,
-            (participant, peer.peer.connection.clone()),
+            (peer.participant_id(), peer.peer.connection.clone()),
         );
         Ok(())
     }
@@ -420,13 +408,6 @@ impl ManagedConnectionRegistry {
         code: u32,
         reason: &[u8],
     ) -> usize {
-        if !self.revoked_participants.contains(&participant) {
-            if self.revoked_participants.len() < MAX_MANAGED_REVOKED_PARTICIPANTS {
-                self.revoked_participants.insert(participant);
-            } else {
-                self.deny_all_participants = true;
-            }
-        }
         let mut removed = 0;
         self.connections.retain(|_, (owner, connection)| {
             if *owner == participant {
