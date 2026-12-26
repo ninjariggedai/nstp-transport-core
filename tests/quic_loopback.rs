@@ -501,9 +501,8 @@ async fn rejected_client_certificate_identity_allocates_no_nstp_session() {
     // Start the NSTP handshake so the server can resolve the identity after
     // receiving ClientHello. An unmapped certificate must still allocate no session.
     let client_peer = peer.clone();
-    let client_task = tokio::spawn(async move {
-        client_peer.client_handshake(Duration::from_secs(2)).await
-    });
+    let client_task =
+        tokio::spawn(async move { client_peer.client_handshake(Duration::from_secs(2)).await });
     let result = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await
         .expect("server task timeout")
