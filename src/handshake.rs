@@ -7,6 +7,7 @@
 //! provides bounded session credentials and fixed-size wire messages.
 
 use getrandom::getrandom;
+use std::collections::HashSet;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -21,6 +22,7 @@ pub enum HandshakeError {
     RandomGenerationFailed,
     ParticipantIdExhausted,
     ReservedParticipantId,
+    ParticipantRevoked,
     SessionIdExhausted,
     InvalidMessage,
     Session(SessionError),
@@ -210,10 +212,15 @@ impl std::fmt::Debug for AuthenticatedSession {
 }
 
 /// Allocates participant/session identities and stores the corresponding token.
+const MAX_REVOKED_PARTICIPANTS: usize = 4096;
+
+/// Allocates participant/session identities and stores the corresponding token.
 pub struct HandshakeServer {
     registry: SessionRegistry,
     next_participant_id: u64,
     next_session_id: u128,
+    revoked_participants: HashSet<ParticipantId>,
+    deny_all_identity_principals: bool,
 }
 
 impl HandshakeServer {
@@ -222,6 +229,8 @@ impl HandshakeServer {
             registry: SessionRegistry::with_capacity(idle_timeout_ticks, max_sessions),
             next_participant_id: ANONYMOUS_PARTICIPANT_ID_START,
             next_session_id: 1,
+            revoked_participants: HashSet::new(),
+            deny_all_identity_principals: false,
         }
     }
 
@@ -255,6 +264,13 @@ impl HandshakeServer {
     ) -> Result<ServerWelcome, HandshakeError> {
         if participant_id.is_anonymous() {
             return Err(HandshakeError::ReservedParticipantId);
+        }
+        // This check and session insertion run under the same HandshakeServer
+        // mutex as revoke_participant, so allocation and revocation are ordered.
+        if self.deny_all_identity_principals
+            || self.revoked_participants.contains(&participant_id)
+        {
+            return Err(HandshakeError::ParticipantRevoked);
         }
         self.allocate_for_participant(hello, now, participant_id)
     }
@@ -304,9 +320,21 @@ impl HandshakeServer {
         )
     }
 
-    /// Immediately invalidate every session associated with an application principal.
-    /// Active QUIC connections should also be closed by the embedding application.
+    /// Permanently deny future session allocations for this principal and
+    /// immediately invalidate its existing sessions. Allocation checks and this
+    /// update are serialized by the enclosing HandshakeServer lock.
+    ///
+    /// The tombstone set is bounded. If it fills, identity-bound allocations
+    /// fail closed globally rather than allowing a revoked principal back in.
+    /// Anonymous sessions remain unaffected.
     pub fn revoke_participant(&mut self, participant: ParticipantId) -> usize {
+        if !self.revoked_participants.contains(&participant) {
+            if self.revoked_participants.len() < MAX_REVOKED_PARTICIPANTS {
+                self.revoked_participants.insert(participant);
+            } else {
+                self.deny_all_identity_principals = true;
+            }
+        }
         self.registry.revoke_participant(participant)
     }
 
