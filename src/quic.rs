@@ -401,10 +401,8 @@ impl ManagedConnectionRegistry {
         if self.connections.len() >= self.capacity {
             return Err(QuicTransportError::ConnectionRegistryFull);
         }
-        self.connections.insert(
-            session_id,
-            (participant, peer.peer.connection.clone()),
-        );
+        self.connections
+            .insert(session_id, (participant, peer.peer.connection.clone()));
         Ok(())
     }
 
