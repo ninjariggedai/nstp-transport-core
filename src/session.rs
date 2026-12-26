@@ -1,10 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
 /// Hard upper bound for live in-memory sessions.
 pub const MAX_SESSION_COUNT: usize = 4096;
+/// Bound retained closed-session markers so immediate close cannot grow memory forever.
+const MAX_CLOSED_SESSION_TOMBSTONES: usize = MAX_SESSION_COUNT;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SessionId(pub u128);
@@ -123,6 +125,8 @@ struct Session {
 
 pub struct SessionRegistry {
     sessions: HashMap<SessionId, Session>,
+    closed_sessions: HashSet<SessionId>,
+    closed_order: VecDeque<SessionId>,
     idle_timeout: u64,
     max_sessions: usize,
 }
@@ -137,6 +141,8 @@ impl SessionRegistry {
     pub fn with_capacity(idle_timeout_ticks: u64, max_sessions: usize) -> Self {
         Self {
             sessions: HashMap::new(),
+            closed_sessions: HashSet::new(),
+            closed_order: VecDeque::new(),
             idle_timeout: idle_timeout_ticks.max(1),
             max_sessions: max_sessions.clamp(1, MAX_SESSION_COUNT),
         }
@@ -149,7 +155,7 @@ impl SessionRegistry {
         token: SessionToken,
         now: u64,
     ) -> Result<(), SessionError> {
-        if self.sessions.contains_key(&id) {
+        if self.sessions.contains_key(&id) || self.closed_sessions.contains(&id) {
             return Err(SessionError::Unauthorized);
         }
         if self.sessions.len() >= self.max_sessions {
@@ -176,10 +182,13 @@ impl SessionRegistry {
         sequence: u64,
         now: u64,
     ) -> Result<(), SessionError> {
-        let session = self
-            .sessions
-            .get_mut(&id)
-            .ok_or(SessionError::UnknownSession)?;
+        let Some(session) = self.sessions.get_mut(&id) else {
+            return if self.closed_sessions.contains(&id) {
+                Err(SessionError::Closed)
+            } else {
+                Err(SessionError::UnknownSession)
+            };
+        };
         if session.closed {
             return Err(SessionError::Closed);
         }
@@ -202,10 +211,14 @@ impl SessionRegistry {
 
     /// Immediately remove a session whose handshake or connection setup failed.
     pub fn revoke(&mut self, id: SessionId) -> Result<(), SessionError> {
-        self.sessions
-            .remove(&id)
-            .map(|_| ())
-            .ok_or(SessionError::UnknownSession)
+        if self.sessions.remove(&id).is_some() {
+            return Ok(());
+        }
+        if self.closed_sessions.remove(&id) {
+            self.closed_order.retain(|closed_id| *closed_id != id);
+            return Ok(());
+        }
+        Err(SessionError::UnknownSession)
     }
 
     /// Immediately remove every live session belonging to one application principal.
@@ -218,11 +231,19 @@ impl SessionRegistry {
     }
 
     pub fn close(&mut self, id: SessionId) -> Result<(), SessionError> {
-        let session = self
-            .sessions
-            .get_mut(&id)
-            .ok_or(SessionError::UnknownSession)?;
-        session.closed = true;
+        if self.closed_sessions.contains(&id) {
+            return Ok(());
+        }
+        if self.sessions.remove(&id).is_none() {
+            return Err(SessionError::UnknownSession);
+        }
+        self.closed_sessions.insert(id);
+        self.closed_order.push_back(id);
+        if self.closed_order.len() > MAX_CLOSED_SESSION_TOMBSTONES {
+            if let Some(oldest) = self.closed_order.pop_front() {
+                self.closed_sessions.remove(&oldest);
+            }
+        }
         Ok(())
     }
 
@@ -233,6 +254,8 @@ impl SessionRegistry {
                 && now >= session.last_seen
                 && now - session.last_seen <= self.idle_timeout
         });
+        self.closed_sessions.clear();
+        self.closed_order.clear();
         before - self.sessions.len()
     }
 
@@ -315,6 +338,32 @@ mod tests {
         assert_eq!(registry.revoke_participant(ParticipantId(7)), 0);
         assert_eq!(registry.revoke_participant(ParticipantId(8)), 1);
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn closing_session_reclaims_capacity_without_losing_closed_status() {
+        let mut registry = SessionRegistry::with_capacity(30, 1);
+        let first_token = SessionToken::generate().expect("first token");
+        let first_bytes = *first_token.as_bytes();
+        registry
+            .insert(SessionId(1), ParticipantId(1), first_token, 0)
+            .expect("first session");
+
+        registry.close(SessionId(1)).expect("close first session");
+        assert_eq!(
+            registry.authorize_frame(SessionId(1), ParticipantId(1), &first_bytes, 1, 1),
+            Err(SessionError::Closed),
+            "closed status remains observable after capacity is reclaimed"
+        );
+        registry
+            .insert(
+                SessionId(2),
+                ParticipantId(2),
+                SessionToken::generate().expect("second token"),
+                1,
+            )
+            .expect("closed session must not consume live capacity");
+        assert_eq!(registry.len(), 1);
     }
 
     #[test]

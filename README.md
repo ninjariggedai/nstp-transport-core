@@ -11,7 +11,7 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - Constant-time token comparison via the `subtle` crate.
 - OS-CSPRNG session token generation with zeroization on drop.
 - Configurable in-memory session capacity with a hard global ceiling.
-- A 128-frame sliding anti-replay window that accepts reordered datagrams once, plus idle expiry, explicit closure, cleanup, and rejection of clock regressions during authorization.
+- A 128-frame sliding anti-replay window that accepts reordered datagrams once, plus idle expiry, explicit closure that immediately frees live-session capacity, bounded closed-session markers, cleanup, and rejection of clock regressions during authorization.
 - Seeded network impairment simulator for repeatable packet loss, jitter, and blackout scenarios.
 - Bounded delivery scheduler with deterministic reordering, due-time polling, aggregate counters, and separate semantic/classical/unclassified attempt, drop, and delivery counters.
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
