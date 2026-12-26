@@ -13,6 +13,7 @@ permissions:
   pull-requests: write
   issues: write
   actions: read
+  id-token: write
 
 concurrency:
   group: nstp-autonomous-development
@@ -54,6 +55,7 @@ jobs:
       contents: read
       pull-requests: read
       actions: read
+      id-token: write
     outputs:
       approved: ${{ steps.review.outputs.structured_output }}
     steps:
@@ -93,6 +95,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -156,6 +159,7 @@ jobs:
       pull-requests: write
       issues: write
       actions: read
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -173,8 +177,9 @@ jobs:
             failed checks or address review findings, and rerun all required checks. If CI is
             green, invoke a distinct reviewer subagent and have it independently review the
             full diff. Merge that PR with gh only if the reviewer approves and the head SHA
-            has not changed since validation. Then stop; the merge event will start the next
-            controller run. If no implementation PR is open, select the earliest uncompleted,
+            has not changed since validation. Then explicitly dispatch the next controller run with
+            `gh workflow run autonomous-development.yml --ref main`; do not rely on
+            push or pull_request events created with GITHUB_TOKEN. If no implementation PR is open, select the earliest uncompleted,
             unblocked backlog item.
             Use the appropriate specialist agent through Claude Code's Task/subagent
             mechanism for implementation, and use a separate reviewer subagent for review.
