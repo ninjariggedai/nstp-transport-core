@@ -12,9 +12,8 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  actions: read
-  id-token: write
   actions: write
+  id-token: write
 
 concurrency:
   group: nstp-autonomous-development
@@ -140,6 +139,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - name: Merge after CI and independent review
         env:
