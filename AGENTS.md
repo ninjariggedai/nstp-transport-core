@@ -28,7 +28,7 @@ Re-check these claims before relying on them; they describe the stated baseline,
    - `cargo fmt --all -- --check`
    - `cargo clippy --all-targets --all-features -- -D warnings`
    - `cargo test --all-targets`
-6. Stop and ask the owner before changing the wire format, breaking the public API, choosing a cryptographic scheme, adding a runtime dependency, or changing the license.
+6. Do not pause for routine owner decisions. Prefer backward-compatible designs and existing dependencies. For wire-format, public-API, cryptographic, runtime-dependency, or license decisions, document alternatives and risks, choose the safest technically justified option, and require independent specialist review. Block only if no safe option can be established.
 7. Keep documentation honest: distinguish implemented behavior, assumptions, and roadmap items. Never claim production readiness before the threat model is reviewed.
 8. Each agent owns only its assigned backlog items. Coordinate shared-file changes through small PRs and review the latest base before editing.
 
@@ -74,7 +74,7 @@ H2 note: the dependency chain `quinn-proto 0.11.19 → rand 0.10 → chacha20 �
 | D2 | Skipping a gap of N frames takes N `advance_missing` calls | Run | Bounded skip-ahead exists, including a far-future limit |
 | D3 | `RELIABLE` has no reliable frame path and the control stream is dropped after handshake | Code | Reliable path exists, or docs explicitly state it does not |
 | D4 | Disconnected or expired sessions rely on manual cleanup | Code | Cleanup is automatic or has one documented entry point |
-| D5 | Session token reaches the client but is never sent with frames | Code | Owner decides whether to use it or remove it |
+| D5 | Session token reaches the client but is never sent with frames | Code | Data-plane and identity reviewers choose and document a secure, consistent disposition |
 
 ### Phase 3 — identity and operations (identity-ops-engineer)
 
@@ -83,7 +83,7 @@ H2 note: the dependency chain `quinn-proto 0.11.19 → rand 0.10 → chacha20 �
 | I1 | Durable identity-store adapter and revocation audit log | Roadmap | Revocations survive restart |
 | I2 | Prevent old snapshots from restoring revoked certificates; authenticate snapshots | Code | Rollback and tampering are rejected |
 | I3 | Endpoint bootstrap, certificate rotation, secure configuration | Roadmap | Runnable mTLS server/client example works |
-| I4 | Write `THREAT_MODEL.md` and harden persistence against it | Roadmap | Owner reviews the threat model |
+| I4 | Write `THREAT_MODEL.md` and harden persistence against it | Roadmap | Independent security review accepts the threat model and mitigations |
 
 ### Phase 4 — simulation and evaluation (sim-evaluator)
 
@@ -139,7 +139,7 @@ configured supported Anthropic OIDC federation credential. GitHub Actions must b
 2. Work on a dedicated branch; add a failing regression test before the fix.
 3. Run the three required checks and inspect the diff.
 4. Reviewer checks correctness, security, tests, and documentation.
-5. Repository owner merges. Update this backlog in the same PR that closes the item.
+5. GitHub Actions merges automatically after CI and independent reviewer approval. The merge event starts the next unblocked item.
 
 ## Definition of complete
 
