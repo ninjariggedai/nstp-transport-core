@@ -267,7 +267,8 @@ impl HandshakeServer {
         }
         // This check and session insertion run under the same HandshakeServer
         // mutex as revoke_participant, so allocation and revocation are ordered.
-        if self.deny_all_identity_principals || self.revoked_participants.contains(&participant_id) {
+        if self.deny_all_identity_principals || self.revoked_participants.contains(&participant_id)
+        {
             return Err(HandshakeError::ParticipantRevoked);
         }
         self.allocate_for_participant(hello, now, participant_id)
