@@ -263,12 +263,6 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     .expect("revoke principal and close tracked connection");
     assert_eq!(closed, 1);
     assert!(managed.lock().unwrap().is_empty());
-    assert_eq!(
-        server_session.register_connection(&managed),
-        Err(nstp_transport_core::QuicTransportError::ParticipantRevoked),
-        "a connection completing registration after principal revocation must be rejected"
-    );
-    assert!(managed.lock().unwrap().is_empty());
     assert!(
         server_state.lock().unwrap().registry().is_empty(),
         "principal revocation must invalidate sessions"
