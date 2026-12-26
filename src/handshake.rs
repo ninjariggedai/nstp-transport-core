@@ -396,6 +396,30 @@ mod tests {
     }
 
     #[test]
+    fn anonymous_and_certificate_principal_ids_use_disjoint_namespaces() {
+        use crate::session::ANONYMOUS_PARTICIPANT_ID_START;
+
+        let hello = ClientHello::new().expect("client nonce");
+        let mut server = HandshakeServer::new(60, 4);
+        let anonymous = server.accept(&hello, 0).expect("anonymous welcome");
+        let mapped = server
+            .accept_for_participant(&hello, 1, ParticipantId(1))
+            .expect("mapped principal welcome");
+
+        assert_eq!(anonymous.participant_id(), ParticipantId(ANONYMOUS_PARTICIPANT_ID_START));
+        assert_eq!(mapped.participant_id(), ParticipantId(1));
+        assert_ne!(anonymous.participant_id(), mapped.participant_id());
+        assert_eq!(
+            server.accept_for_participant(
+                &hello,
+                2,
+                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)
+            ).unwrap_err(),
+            HandshakeError::ReservedParticipantId
+        );
+    }
+
+    #[test]
     fn capacity_errors_are_reported_as_registry_errors() {
         let hello = ClientHello::new().expect("client nonce");
         let mut server = HandshakeServer::new(60, 1);
