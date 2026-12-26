@@ -211,7 +211,7 @@ impl std::fmt::Debug for AuthenticatedSession {
     }
 }
 
-/// Allocates participant/session identities and stores the corresponding token.
+/// Maximum number of distinct principal revocation tombstones retained in memory.
 const MAX_REVOKED_PARTICIPANTS: usize = 4096;
 
 /// Allocates participant/session identities and stores the corresponding token.
