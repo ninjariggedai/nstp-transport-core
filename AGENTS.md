@@ -16,7 +16,7 @@ Finish the transport core safely and make parallel agent work predictable. This 
 | Rust 1.75 (declared minimum) | Does not build on a fresh checkout |
 | `Cargo.lock`, `LICENSE` | Missing although Cargo.toml declares MIT |
 
-Re-check these claims before relying on them; they describe the stated baseline, not necessarily the current branch. Phase 0 validation is required before this backlog advances.
+Re-check these claims before relying on them; they describe the stated baseline, not necessarily the current branch. Phase 0 validation is required before this backlog advances. Formatting output is committed by the temporary bootstrap job.
 
 ## Ground rules (all agents)
 
