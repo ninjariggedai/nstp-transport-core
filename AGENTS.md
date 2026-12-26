@@ -70,7 +70,7 @@ H2 note: the dependency chain `quinn-proto 0.11.19 → rand 0.10 → chacha20 �
 
 | ID | Problem | Evidence | Done when |
 |---|---|---|---|
-| D1 | `AuthenticatedQuicPeer` gives the client no replay-protected frame receive path | Code | Both directions are replay-checked |
+| D1 | `AuthenticatedQuicPeer` gives the client no replay-protected frame receive path | Code | Both directions are replay-checked; implemented in this PR |
 | D2 | Skipping a gap of N frames takes N `advance_missing` calls | Run | Bounded skip-ahead exists, including a far-future limit |
 | D3 | `RELIABLE` has no reliable frame path and the control stream is dropped after handshake | Code | Reliable path exists, or docs explicitly state it does not |
 | D4 | Disconnected or expired sessions rely on manual cleanup | Code | Cleanup is automatic or has one documented entry point |
