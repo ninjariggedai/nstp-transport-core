@@ -1,0 +1,69 @@
+name: Codex with provider failover
+description: Run Codex against the primary Responses API endpoint and retry through an independent configured endpoint if it fails.
+inputs:
+  primary-api-key:
+    description: Primary provider API key.
+    required: true
+  primary-endpoint:
+    description: Primary Responses API endpoint.
+    required: true
+  primary-model:
+    description: Primary model identifier.
+    required: true
+  fallback-api-key:
+    description: Optional API key for an independently billed fallback provider.
+    required: false
+    default: ""
+  fallback-endpoint:
+    description: Fallback Responses API endpoint.
+    required: false
+    default: https://api.openai.com/v1/responses
+  fallback-model:
+    description: Fallback model identifier.
+    required: false
+    default: gpt-4.1
+  permission-profile:
+    description: Codex permission profile.
+    required: true
+  prompt:
+    description: Codex task prompt.
+    required: true
+  output-schema:
+    description: Optional structured output schema.
+    required: false
+    default: ""
+outputs:
+  final-message:
+    description: Final response from the successful provider route.
+    value: ${{ steps.fallback.outputs.final-message || steps.primary.outputs.final-message }}
+runs:
+  using: composite
+  steps:
+    - id: primary
+      name: Run primary inference route
+      uses: openai/codex-action@v1
+      continue-on-error: true
+      with:
+        openai-api-key: ${{ inputs.primary-api-key }}
+        responses-api-endpoint: ${{ inputs.primary-endpoint }}
+        model: ${{ inputs.primary-model }}
+        permission-profile: ${{ inputs.permission-profile }}
+        prompt: ${{ inputs.prompt }}
+        output-schema: ${{ inputs.output-schema }}
+    - name: Require an independent fallback when primary fails
+      if: steps.primary.outcome == 'failure' && inputs.fallback-api-key == ''
+      shell: bash
+      run: |
+        echo "::error::Primary model route failed and NSTP_FALLBACK_API_KEY is not configured. Configure an independently billed Responses API provider to enable failover."
+        exit 1
+    - id: fallback
+      name: Retry through independent fallback provider
+      if: steps.primary.outcome == 'failure' && inputs.fallback-api-key != ''
+      uses: openai/codex-action@v1
+      with:
+        openai-api-key: ${{ inputs.fallback-api-key }}
+        responses-api-endpoint: ${{ inputs.fallback-endpoint }}
+        model: ${{ inputs.fallback-model }}
+        permission-profile: ${{ inputs.permission-profile }}
+        prompt: ${{ inputs.prompt }}
+        output-schema: ${{ inputs.output-schema }}
