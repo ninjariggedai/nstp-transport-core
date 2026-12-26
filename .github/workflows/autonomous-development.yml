@@ -69,6 +69,7 @@ jobs:
           responses-api-endpoint: https://openrouter.ai/api/v1/responses
           model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
           permission-profile: ":read-only"
+          codex-args: --config model_max_output_tokens=32768
           prompt: |
             You are the independent reviewer, not the implementer.
             Review PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -131,6 +132,7 @@ jobs:
           responses-api-endpoint: https://openrouter.ai/api/v1/responses
           model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
           permission-profile: ":workspace"
+          codex-args: --config model_max_output_tokens=32768
           prompt: |
             Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Read AGENTS.md and the relevant specialist and reviewer agent definitions.
