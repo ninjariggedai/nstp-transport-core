@@ -1,5 +1,5 @@
 name: Codex with provider failover
-description: Run Codex against the primary Responses API endpoint and retry through an independent configured endpoint if it fails.
+description: Run Codex with a bounded Responses API proxy and retry through an independent provider if the primary fails.
 inputs:
   primary-api-key:
     description: Primary provider API key.
@@ -22,6 +22,10 @@ inputs:
     description: Fallback model identifier.
     required: false
     default: gpt-4.1
+  max-output-tokens:
+    description: Maximum output tokens per Responses API call.
+    required: false
+    default: "8192"
   permission-profile:
     description: Codex permission profile.
     required: true
@@ -39,22 +43,61 @@ outputs:
 runs:
   using: composite
   steps:
+    - id: primary-proxy
+      name: Start bounded primary Responses API proxy
+      shell: bash
+      env:
+        UPSTREAM: ${{ inputs.primary-endpoint }}
+        TOKEN_CAP: ${{ inputs.max-output-tokens }}
+      run: |
+        set -euo pipefail
+        python3 "$GITHUB_ACTION_PATH/proxy.py" --upstream "$UPSTREAM" --max-output-tokens "$TOKEN_CAP" > /tmp/nstp-primary-proxy.log 2>&1 &
+        echo "pid=$!" >> "$GITHUB_OUTPUT"
+        for attempt in {1..30}; do
+          if curl --silent --fail http://127.0.0.1:8765/health >/dev/null; then exit 0; fi
+          sleep 1
+        done
+        cat /tmp/nstp-primary-proxy.log
+        exit 1
     - id: primary
       name: Run primary inference route
       uses: openai/codex-action@v1
       continue-on-error: true
       with:
         openai-api-key: ${{ inputs.primary-api-key }}
-        responses-api-endpoint: ${{ inputs.primary-endpoint }}
+        responses-api-endpoint: http://127.0.0.1:8765/v1/responses
         model: ${{ inputs.primary-model }}
         permission-profile: ${{ inputs.permission-profile }}
         prompt: ${{ inputs.prompt }}
         output-schema: ${{ inputs.output-schema }}
+    - name: Stop primary proxy
+      if: always()
+      shell: bash
+      env:
+        PID: ${{ steps.primary-proxy.outputs.pid }}
+      run: if [[ -n "$PID" ]]; then kill "$PID" 2>/dev/null || true; fi
     - name: Require an independent fallback when primary fails
       if: steps.primary.outcome == 'failure' && inputs.fallback-api-key == ''
       shell: bash
       run: |
         echo "::error::Primary model route failed and NSTP_FALLBACK_API_KEY is not configured. Configure an independently billed Responses API provider to enable failover."
+        exit 1
+    - id: fallback-proxy
+      name: Start bounded fallback Responses API proxy
+      if: steps.primary.outcome == 'failure' && inputs.fallback-api-key != ''
+      shell: bash
+      env:
+        UPSTREAM: ${{ inputs.fallback-endpoint }}
+        TOKEN_CAP: ${{ inputs.max-output-tokens }}
+      run: |
+        set -euo pipefail
+        python3 "$GITHUB_ACTION_PATH/proxy.py" --upstream "$UPSTREAM" --max-output-tokens "$TOKEN_CAP" > /tmp/nstp-fallback-proxy.log 2>&1 &
+        echo "pid=$!" >> "$GITHUB_OUTPUT"
+        for attempt in {1..30}; do
+          if curl --silent --fail http://127.0.0.1:8765/health >/dev/null; then exit 0; fi
+          sleep 1
+        done
+        cat /tmp/nstp-fallback-proxy.log
         exit 1
     - id: fallback
       name: Retry through independent fallback provider
@@ -62,8 +105,14 @@ runs:
       uses: openai/codex-action@v1
       with:
         openai-api-key: ${{ inputs.fallback-api-key }}
-        responses-api-endpoint: ${{ inputs.fallback-endpoint }}
+        responses-api-endpoint: http://127.0.0.1:8765/v1/responses
         model: ${{ inputs.fallback-model }}
         permission-profile: ${{ inputs.permission-profile }}
         prompt: ${{ inputs.prompt }}
         output-schema: ${{ inputs.output-schema }}
+    - name: Stop fallback proxy
+      if: always()
+      shell: bash
+      env:
+        PID: ${{ steps.fallback-proxy.outputs.pid }}
+      run: if [[ -n "$PID" ]]; then kill "$PID" 2>/dev/null || true; fi
