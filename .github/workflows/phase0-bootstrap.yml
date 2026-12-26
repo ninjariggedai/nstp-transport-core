@@ -1,0 +1,45 @@
+name: Phase 0 bootstrap (temporary)
+
+on:
+  push:
+    branches: [phase-0/repository-hygiene]
+
+permissions:
+  contents: write
+
+jobs:
+  format-and-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: phase-0/repository-hygiene
+      - name: Install stable rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format tracked Rust sources
+        run: cargo fmt --all
+      - name: Install Rust 1.85
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.85.0
+      - name: Generate an MSRV-compatible lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        run: |
+          cargo +1.85.0 generate-lockfile
+          cargo +1.85.0 update -p time --precise 0.3.41
+      - name: Verify minimum toolchain
+        run: |
+          cargo +1.85.0 test --all-targets
+          cargo +1.85.0 clippy --all-targets --all-features -- -D warnings
+      - name: Commit formatting and lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "build(phase-0): commit rustfmt output and MSRV lockfile"
+            git push origin HEAD:phase-0/repository-hygiene
+          fi
