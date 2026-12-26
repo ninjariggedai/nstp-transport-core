@@ -482,9 +482,7 @@ impl AuthenticatedQuicPeer {
     /// Receive a frame and enforce the session's local sliding anti-replay window.
     /// Use this on the client receive path; the server-side path additionally
     /// validates the bearer token and session lifetime against its registry.
-    pub async fn receive_replay_protected_frame(
-        &self,
-    ) -> Result<Frame, QuicTransportError> {
+    pub async fn receive_replay_protected_frame(&self) -> Result<Frame, QuicTransportError> {
         let frame = self.peer.receive_frame().await?;
         let mut replay = self.inbound_replay.lock().map_err(|_| {
             QuicTransportError::Authorization("client replay state lock poisoned".to_owned())
