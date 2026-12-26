@@ -14,6 +14,7 @@ permissions:
   issues: write
   actions: read
   id-token: write
+  actions: write
 
 concurrency:
   group: nstp-autonomous-development
@@ -50,6 +51,10 @@ jobs:
       github.event.action != 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       needs.validate.result == 'success'
+    env:
+      ANTHROPIC_BASE_URL: https://openrouter.ai/api
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_MODEL: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -65,7 +70,6 @@ jobs:
       - id: review
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
             You are the independent reviewer, not the implementer.
             Review PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -90,6 +94,10 @@ jobs:
       (needs.validate.result == 'failure' ||
        (needs.independent-review.result == 'success' &&
         fromJSON(needs.independent-review.outputs.approved || '{}').approved != true))
+    env:
+      ANTHROPIC_BASE_URL: https://openrouter.ai/api
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_MODEL: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -103,7 +111,6 @@ jobs:
       - name: Repair the existing implementation PR
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
             Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Read AGENTS.md and the relevant specialist and reviewer agent definitions.
@@ -153,6 +160,10 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.action == 'closed' &&
        github.event.pull_request.merged == true)
+    env:
+      ANTHROPIC_BASE_URL: https://openrouter.ai/api
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.OPENROUTER_API_KEY }}
+      ANTHROPIC_MODEL: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,7 +178,6 @@ jobs:
       - name: Execute next backlog item
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
             You are the autonomous development controller for ${{ github.repository }}.
             Read AGENTS.md, CLAUDE.md if present, .claude/README.md if present, and every
