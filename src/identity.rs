@@ -341,11 +341,17 @@ mod tests {
 
         let mut identities = CertificateIdentityRegistry::new(4);
         assert_eq!(
-            identities.register_der(b"reserved principal", ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)),
+            identities.register_der(
+                b"reserved principal",
+                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)
+            ),
             Err(CertificateIdentityError::ReservedParticipantId)
         );
         identities
-            .register_der(b"highest certificate principal", ParticipantId(ANONYMOUS_PARTICIPANT_ID_START - 1))
+            .register_der(
+                b"highest certificate principal",
+                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START - 1)
+            )
             .expect("highest certificate principal is valid");
 
         // Snapshot import must enforce the same namespace rule as registration.
