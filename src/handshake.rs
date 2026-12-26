@@ -444,6 +444,23 @@ mod tests {
     }
 
     #[test]
+    fn revoked_principal_cannot_receive_a_session_after_waiting_handshake_resumes() {
+        let hello = ClientHello::new().expect("client nonce");
+        let mut server = HandshakeServer::new(60, 4);
+        let principal = ParticipantId(77);
+
+        // A handshake has already resolved this principal and is waiting for
+        // its ClientHello. Revocation wins the server-state lock first.
+        server.revoke_participant(principal);
+
+        assert_eq!(
+            server.accept_for_participant(&hello, 10, principal).unwrap_err(),
+            HandshakeError::ParticipantRevoked
+        );
+        assert_eq!(server.registry().len(), 0);
+    }
+
+    #[test]
     fn capacity_errors_are_reported_as_registry_errors() {
         let hello = ClientHello::new().expect("client nonce");
         let mut server = HandshakeServer::new(60, 1);
