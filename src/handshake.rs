@@ -239,7 +239,7 @@ impl HandshakeServer {
             .next_participant_id
             .checked_add(1)
             .ok_or(HandshakeError::ParticipantIdExhausted)?;
-        let welcome = self.accept_for_participant(hello, now, participant_id)?;
+        let welcome = self.allocate_for_participant(hello, now, participant_id)?;
         self.next_participant_id = next_participant_id;
         Ok(welcome)
     }
@@ -256,6 +256,15 @@ impl HandshakeServer {
         if participant_id.is_anonymous() {
             return Err(HandshakeError::ReservedParticipantId);
         }
+        self.allocate_for_participant(hello, now, participant_id)
+    }
+
+    fn allocate_for_participant(
+        &mut self,
+        hello: &ClientHello,
+        now: u64,
+        participant_id: ParticipantId,
+    ) -> Result<ServerWelcome, HandshakeError> {
         let session_id = SessionId(self.next_session_id);
         let next_session_id = self
             .next_session_id
@@ -313,7 +322,7 @@ impl HandshakeServer {
 #[cfg(test)]
 mod tests {
     use super::{ClientHello, HandshakeError, HandshakeServer, ServerWelcome};
-    use crate::session::{ParticipantId, SessionError};
+    use crate::session::{\n        ParticipantId, SessionError, ANONYMOUS_PARTICIPANT_ID_START,\n    };
 
     #[test]
     fn handshake_assigns_unique_server_identity_and_token() {
@@ -322,7 +331,7 @@ mod tests {
         let welcome = server.accept(&hello, 10).expect("server welcome");
 
         assert!(welcome.matches_hello(&hello));
-        assert_eq!(welcome.participant_id(), ParticipantId(1));
+        assert_eq!(welcome.participant_id(), ParticipantId(ANONYMOUS_PARTICIPANT_ID_START));
         assert_eq!(server.registry().len(), 1);
 
         let token = welcome.session_token();
@@ -347,7 +356,7 @@ mod tests {
         let first = server.accept(&hello, 0).expect("first welcome");
         assert!(server.accept(&hello, 1).is_err());
         assert_eq!(server.registry().len(), 1);
-        assert_eq!(first.participant_id(), ParticipantId(1));
+        assert_eq!(first.participant_id(), ParticipantId(ANONYMOUS_PARTICIPANT_ID_START));
     }
 
     #[test]
@@ -399,13 +408,11 @@ mod tests {
         assert_ne!(first.session_id(), second.session_id());
 
         let anonymous = server.accept(&hello, 3).unwrap();
-        assert_eq!(anonymous.participant_id(), ParticipantId(1));
+        assert_eq!(\n            anonymous.participant_id(),\n            ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)\n        );
     }
 
     #[test]
     fn anonymous_and_certificate_principal_ids_use_disjoint_namespaces() {
-        use crate::session::ANONYMOUS_PARTICIPANT_ID_START;
-
         let hello = ClientHello::new().expect("client nonce");
         let mut server = HandshakeServer::new(60, 4);
         let anonymous = server.accept(&hello, 0).expect("anonymous welcome");
@@ -417,11 +424,7 @@ mod tests {
         assert_eq!(mapped.participant_id(), ParticipantId(1));
         assert_ne!(anonymous.participant_id(), mapped.participant_id());
         assert_eq!(
-            server.accept_for_participant(
-                &hello,
-                2,
-                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)
-            ).unwrap_err(),
+            server\n                .accept_for_participant(\n                    &hello,\n                    2,\n                    ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)\n                )\n                .unwrap_err(),
             HandshakeError::ReservedParticipantId
         );
     }
