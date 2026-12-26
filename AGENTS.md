@@ -4,7 +4,7 @@ Repository-wide instructions and ordered backlog. Baseline: `da095758` (2026-12-
 
 ## Mission
 
-Finish the transport core safely and make parallel agent work predictable. This file is the source of truth for all coding agents. Claude Code agent definitions live in `.claude/agents/`.
+Finish the transport core safely and make parallel agent work predictable. This file is the source of truth for all coding agents. Provider-neutral Codex agent definitions live in `.codex/agents/`; `.claude/agents/` is retained only as a legacy compatibility reference.
 
 ## Current state at baseline
 
@@ -133,9 +133,9 @@ This authorization supersedes any older instruction requiring the owner to merge
 
 The autonomous workflow routes model requests through OpenRouter. Configure the
 `OPENROUTER_API_KEY` repository secret and, optionally, the `NSTP_AGENT_MODEL` repository
-variable (default: `qwen/qwen3-coder`). The execution harness is Claude Code, while model
+variable (default: `qwen/qwen3-coder`). The execution harness is Codex, while model
 inference is routed through OpenRouter; this removes the Anthropic API/model requirement but
-still retains the Claude Code runtime. GitHub Actions must be enabled and the workflow must
+still retains the Codex runtime. GitHub Actions must be enabled and the workflow must
 have permission to create branches, pull requests, and dispatch workflows.
 
 ## Existing pull-request reconciliation
