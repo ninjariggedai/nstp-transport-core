@@ -318,6 +318,32 @@ mod tests {
     }
 
     #[test]
+    fn closing_session_reclaims_capacity_without_losing_closed_status() {
+        let mut registry = SessionRegistry::with_capacity(30, 1);
+        let first_token = SessionToken::generate().expect("first token");
+        let first_bytes = *first_token.as_bytes();
+        registry
+            .insert(SessionId(1), ParticipantId(1), first_token, 0)
+            .expect("first session");
+
+        registry.close(SessionId(1)).expect("close first session");
+        assert_eq!(
+            registry.authorize_frame(SessionId(1), ParticipantId(1), &first_bytes, 1, 1),
+            Err(SessionError::Closed),
+            "closed status remains observable after capacity is reclaimed"
+        );
+        registry
+            .insert(
+                SessionId(2),
+                ParticipantId(2),
+                SessionToken::generate().expect("second token"),
+                1,
+            )
+            .expect("closed session must not consume live capacity");
+        assert_eq!(registry.len(), 1);
+    }
+
+    #[test]
     fn duplicate_session_ids_are_rejected() {
         let mut registry = SessionRegistry::new(30);
         registry
