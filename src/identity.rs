@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use subtle::ConstantTimeEq;
 
+use crate::session::MAX_CERTIFICATE_PARTICIPANT_ID;
 use crate::ParticipantId;
 
 /// Maximum active plus revoked certificate fingerprints tracked by one registry.
@@ -75,6 +76,7 @@ pub enum CertificateIdentityError {
     InvalidSnapshot,
     SnapshotChecksumMismatch,
     InvalidFingerprint,
+    ReservedParticipantId,
 }
 
 #[derive(Clone, Copy)]
@@ -124,6 +126,9 @@ impl CertificateIdentityRegistry {
         fingerprint: CertificateFingerprint,
         participant: ParticipantId,
     ) -> Result<(), CertificateIdentityError> {
+        if participant.0 > MAX_CERTIFICATE_PARTICIPANT_ID {
+            return Err(CertificateIdentityError::ReservedParticipantId);
+        }
         if let Some(existing) = self.bindings.get(&fingerprint) {
             return if existing.participant == participant && !existing.revoked {
                 Ok(())
@@ -267,6 +272,9 @@ impl CertificateIdentityRegistry {
                     .try_into()
                     .map_err(|_| CertificateIdentityError::InvalidSnapshot)?,
             ));
+            if participant.0 > MAX_CERTIFICATE_PARTICIPANT_ID {
+                return Err(CertificateIdentityError::ReservedParticipantId);
+            }
             let revoked = match entry[40] {
                 0 => false,
                 1 => true,
