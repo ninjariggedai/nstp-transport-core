@@ -78,6 +78,43 @@ jobs:
             --max-turns 35
             --json-schema '{"type":"object","properties":{"approved":{"type":"boolean"},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"string"}}},"required":["approved","summary","findings"],"additionalProperties":false}'
 
+  repair:
+    needs: [validate, independent-review]
+    if: >-
+      always() &&
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (needs.validate.result == 'failure' ||
+       (needs.independent-review.result == 'success' &&
+        fromJSON(needs.independent-review.outputs.approved || '{}').approved != true))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+      - name: Repair the existing implementation PR
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+            Read AGENTS.md and the relevant specialist and reviewer agent definitions.
+            Inspect the failed workflow logs and/or independent review findings. Fix only
+            issues introduced by this PR, add or correct tests as needed, and preserve the
+            one-backlog-item scope. Do not weaken tests, bypass checks, change workflow
+            permissions, modify secrets, or push to main. Run formatting, all-target tests,
+            and Clippy. Commit and push the repair to this PR branch, then summarize what
+            changed. If the finding requires an owner-reserved decision, do not guess; report
+            the precise blocker without changing behavior.
+          claude_args: |
+            --max-turns 60
+            --permission-mode auto
+
   merge:
     needs: [validate, independent-review]
     if: >-
