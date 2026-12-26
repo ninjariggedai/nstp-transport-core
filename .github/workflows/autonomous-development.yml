@@ -70,6 +70,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: |
             You are the independent reviewer, not the implementer.
             Review PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -112,6 +113,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: |
             Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Read AGENTS.md and the relevant specialist and reviewer agent definitions.
@@ -181,6 +183,7 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: |
             You are the autonomous development controller for ${{ github.repository }}.
             Read AGENTS.md, CLAUDE.md if present, .claude/README.md if present, and every
