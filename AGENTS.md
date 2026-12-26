@@ -131,12 +131,7 @@ This authorization supersedes any older instruction requiring the owner to merge
 9. Report only meaningful milestones and genuine blockers. Routine implementation, review,
    and merge do not require owner approval.
 
-The autonomous workflow routes model requests through OpenRouter. Configure the
-`OPENROUTER_API_KEY` repository secret and, optionally, the `NSTP_AGENT_MODEL` repository
-variable (default: `qwen/qwen3-coder`). The execution harness is Codex, while model
-inference is routed through OpenRouter; this removes the Anthropic API/model requirement but
-still retains the Codex runtime. GitHub Actions must be enabled and the workflow must
-have permission to create branches, pull requests, and dispatch workflows.
+The autonomous workflow uses the OpenAI Codex CLI as a model-neutral agent runtime and routes inference through the OpenRouter Responses API. Configure the `OPENROUTER_API_KEY` repository secret and, optionally, the `NSTP_AGENT_MODEL` repository variable (default: `qwen/qwen3-coder`). Codex project agents live in `.codex/agents/`; `.codex/config.toml` enables native multi-agent delegation. The workflow does not require Anthropic credentials or Claude Code. A different compatible provider can be selected by changing the Responses API endpoint and credential wiring; the chosen model must support Codex tool use.
 
 ## Existing pull-request reconciliation
 
