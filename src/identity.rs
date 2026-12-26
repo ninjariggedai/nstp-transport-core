@@ -350,7 +350,7 @@ mod tests {
         identities
             .register_der(
                 b"highest certificate principal",
-                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START - 1)
+                ParticipantId(ANONYMOUS_PARTICIPANT_ID_START - 1),
             )
             .expect("highest certificate principal is valid");
 
