@@ -239,6 +239,34 @@ async fn quic_handshake_binds_session_and_rejects_replayed_frame_sequences() {
     .expect("authorized receive timeout")
     .expect("authorize first frame");
     assert_eq!(received, frame);
+
+    // The client must apply the same sliding replay protection to inbound frames.
+    server_session
+        .send_frame(&frame)
+        .expect("send server-to-client frame");
+    let client_received = tokio::time::timeout(
+        Duration::from_secs(5),
+        client_session.receive_replay_protected_frame(),
+    )
+    .await
+    .expect("client receive timeout")
+    .expect("accept first server-to-client frame");
+    assert_eq!(client_received, frame);
+    server_session
+        .send_frame(&frame)
+        .expect("send server-to-client replay");
+    let client_replay = tokio::time::timeout(
+        Duration::from_secs(5),
+        client_session.receive_replay_protected_frame(),
+    )
+    .await
+    .expect("client replay receive timeout");
+    assert!(matches!(
+        client_replay,
+        Err(nstp_transport_core::QuicTransportError::Authorization(ref reason))
+            if reason == "Replay"
+    ));
+
     client_session
         .send_frame(&frame)
         .expect("send replay frame");

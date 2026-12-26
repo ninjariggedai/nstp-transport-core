@@ -83,13 +83,13 @@ pub const REPLAY_WINDOW: u64 = 128;
 
 /// Sliding anti-replay window. Bit n records whether highest - n was observed.
 #[derive(Default)]
-struct ReplayWindow {
+pub(crate) struct ReplayWindow {
     highest: Option<u64>,
     seen: u128,
 }
 
 impl ReplayWindow {
-    fn accept(&mut self, sequence: u64) -> bool {
+    pub(crate) fn accept(&mut self, sequence: u64) -> bool {
         let Some(highest) = self.highest else {
             self.highest = Some(sequence);
             self.seen = 1;
