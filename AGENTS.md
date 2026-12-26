@@ -138,6 +138,14 @@ inference is routed through OpenRouter; this removes the Anthropic API/model req
 still retains the Claude Code runtime. GitHub Actions must be enabled and the workflow must
 have permission to create branches, pull requests, and dispatch workflows.
 
+## Existing pull-request reconciliation
+
+- PR #7 is the active D1 implementation branch and must be validated, independently reviewed,
+  repaired if needed, and merged before starting D2.
+- PR #4 is a stale earlier orchestration proposal. It is superseded by the autonomous pipeline
+  in PR #8; do not merge it blindly or let it block the ordered transport backlog. Reconcile
+  its unique changes separately after the active backlog is progressing.
+
 ## Working loop
 
 1. Select the next unblocked item in backlog order.
