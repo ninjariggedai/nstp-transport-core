@@ -267,9 +267,7 @@ impl HandshakeServer {
         }
         // This check and session insertion run under the same HandshakeServer
         // mutex as revoke_participant, so allocation and revocation are ordered.
-        if self.deny_all_identity_principals
-            || self.revoked_participants.contains(&participant_id)
-        {
+        if self.deny_all_identity_principals || self.revoked_participants.contains(&participant_id) {
             return Err(HandshakeError::ParticipantRevoked);
         }
         self.allocate_for_participant(hello, now, participant_id)
@@ -482,7 +480,9 @@ mod tests {
         server.revoke_participant(principal);
 
         assert_eq!(
-            server.accept_for_participant(&hello, 10, principal).unwrap_err(),
+            server
+                .accept_for_participant(&hello, 10, principal)
+                .unwrap_err(),
             HandshakeError::ParticipantRevoked
         );
         assert_eq!(server.registry().len(), 0);
