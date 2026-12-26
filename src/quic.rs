@@ -265,12 +265,18 @@ impl QuicPeer {
         let leaf = chain
             .first()
             .ok_or(QuicTransportError::PeerIdentityUnavailable)?;
-        let principal = resolve_principal(leaf).ok_or(QuicTransportError::PeerIdentityRejected)?;
         let mut allocated_session: Option<crate::SessionId> = None;
         let result = tokio::time::timeout(timeout, async {
             let mut control = self.accept_control_stream().await?;
             let request = control.receive_message().await?;
             let hello = ClientHello::decode(&request).map_err(handshake_error)?;
+
+            // Resolve only after the peer's hello arrives. A certificate revoked
+            // while this handshake waited must not retain its earlier resolution.
+            let principal =
+                resolve_principal(leaf).ok_or(QuicTransportError::PeerIdentityRejected)?;
+            // Principal revocation and allocation serialize on the same server
+            // mutex; whichever acquires it first determines the outcome.
             let welcome = lock(server)?
                 .accept_for_participant(&hello, clock(), principal)
                 .map_err(handshake_error)?;

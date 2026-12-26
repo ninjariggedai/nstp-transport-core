@@ -498,8 +498,11 @@ async fn rejected_client_certificate_identity_allocates_no_nstp_session() {
         .await
         .expect("mutual TLS client connection");
     let peer = QuicPeer::new(connection);
-    // Principal resolution happens immediately after the TLS handshake and
-    // before the server accepts an NSTP control stream or allocates a session.
+    // Start the NSTP handshake so the server can resolve the identity after
+    // receiving ClientHello. An unmapped certificate must still allocate no session.
+    let client_peer = peer.clone();
+    let client_task =
+        tokio::spawn(async move { client_peer.client_handshake(Duration::from_secs(2)).await });
     let result = tokio::time::timeout(Duration::from_secs(5), server_task)
         .await
         .expect("server task timeout")
@@ -512,5 +515,6 @@ async fn rejected_client_certificate_identity_allocates_no_nstp_session() {
         state.lock().unwrap().registry().is_empty(),
         "rejected identity must not allocate a session"
     );
+    client_task.abort();
     peer.close(0, b"identity rejected");
 }
