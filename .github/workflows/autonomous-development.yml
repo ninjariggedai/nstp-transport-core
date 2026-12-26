@@ -63,11 +63,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
       - id: review
-        uses: openai/codex-action@v1
+        uses: ./.github/actions/codex-failover
         with:
-          openai-api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          responses-api-endpoint: https://openrouter.ai/api/v1/responses
-          model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          primary-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          primary-endpoint: https://openrouter.ai/api/v1/responses
+          primary-model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
+          fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
+          fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
           permission-profile: ":read-only"
           prompt: |
             You are the independent reviewer, not the implementer.
@@ -125,11 +128,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.ref }}
       - name: Repair the existing implementation PR
-        uses: openai/codex-action@v1
+        uses: ./.github/actions/codex-failover
         with:
-          openai-api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          responses-api-endpoint: https://openrouter.ai/api/v1/responses
-          model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          primary-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          primary-endpoint: https://openrouter.ai/api/v1/responses
+          primary-model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
+          fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
+          fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
           permission-profile: ":workspace"
           prompt: |
             Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -251,11 +257,14 @@ jobs:
           fi
       - id: controller
         name: Run autonomous specialist team
-        uses: openai/codex-action@v1
+        uses: ./.github/actions/codex-failover
         with:
-          openai-api-key: ${{ secrets.OPENROUTER_API_KEY }}
-          responses-api-endpoint: https://openrouter.ai/api/v1/responses
-          model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          primary-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          primary-endpoint: https://openrouter.ai/api/v1/responses
+          primary-model: ${{ vars.NSTP_AGENT_MODEL || 'qwen/qwen3-coder' }}
+          fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
+          fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
+          fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
           permission-profile: ":workspace"
           prompt: |
             You are the autonomous development controller for ${{ github.repository }}.
