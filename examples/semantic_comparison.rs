@@ -1,6 +1,5 @@
 use nstp_transport_core::{
-    frame_flags, Frame, FrameCodec, NetworkEmulator, NetworkProfile, NetworkSimulator,
-    Transmission,
+    frame_flags, Frame, FrameCodec, NetworkEmulator, NetworkProfile, NetworkSimulator, Transmission,
 };
 
 #[derive(Debug)]
@@ -29,7 +28,7 @@ fn run(label: &'static str, flags: u8, seed: u64) -> ResultRow {
         };
         let bytes = FrameCodec::encode(&frame).expect("encode frame");
         match link.send(now_ms, bytes) {
-            Ok(Transmission::Scheduled { .. }) | Ok(Transmission::Dropped(_)) => {},
+            Ok(Transmission::Scheduled { .. }) | Ok(Transmission::Dropped(_)) => {}
             Err(error) => panic!("bounded harness queue unexpectedly full: {error:?}"),
         }
         for delivery in link.poll_due(now_ms) {
@@ -45,10 +44,14 @@ fn run(label: &'static str, flags: u8, seed: u64) -> ResultRow {
     }
     latencies.sort_unstable();
     let stats = link.stats();
-    let mean_latency_ms = if latencies.is_empty() { 0.0 } else {
+    let mean_latency_ms = if latencies.is_empty() {
+        0.0
+    } else {
         latencies.iter().sum::<u64>() as f64 / latencies.len() as f64
     };
-    let p95_latency_ms = if latencies.is_empty() { 0 } else {
+    let p95_latency_ms = if latencies.is_empty() {
+        0
+    } else {
         latencies[((latencies.len() - 1) * 95) / 100]
     };
     ResultRow {
@@ -70,8 +73,12 @@ fn main() {
     for row in [classical, semantic] {
         println!(
             "{:<10} {:>9} {:>9} {:>7} {:>7.2} {:>6}",
-            row.label, row.attempted, row.delivered, row.dropped,
-            row.mean_latency_ms, row.p95_latency_ms
+            row.label,
+            row.attempted,
+            row.delivered,
+            row.dropped,
+            row.mean_latency_ms,
+            row.p95_latency_ms
         );
     }
     println!("Note: this compares transport impairment only; it does not model codec quality or semantic utility.");

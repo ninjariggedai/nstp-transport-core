@@ -17,7 +17,8 @@ A Rust foundation for a low-latency, semantic voice transport experiment. Versio
 - In-memory bidirectional two-peer harness for framing, sequencing, and reorder tests.
 - Quinn adapter for established QUIC connections: reliable length-delimited control streams, fixed-size hello/welcome wire messages, bounded NSTP frame datagrams, and access to the TLS-verified peer certificate chain when client authentication is configured.
 - Connection-scoped session wrapper that negotiates a server-issued token over the control stream and authorizes received frame sequences against the in-memory registry using a post-receive clock sample.
-- Bounded SHA-256 certificate identity registry mapping verified leaf certificates to stable participant IDs, supporting overlapping certificate rotation, explicit fingerprint revocation, direct identity-registry QUIC handshakes, and principal-wide session invalidation.\n- Bounded client and server NSTP handshakes with an overall timeout that closes stalled connections; server state is protected by a short-held synchronous mutex and is never locked across network waits.
+- Bounded SHA-256 certificate identity registry mapping verified leaf certificates to stable participant IDs, supporting overlapping certificate rotation, explicit fingerprint revocation, direct identity-registry QUIC handshakes, and principal-wide session invalidation.
+- Bounded client and server NSTP handshakes with an overall timeout that closes stalled connections; server state is protected by a short-held synchronous mutex and is never locked across network waits.
 - Trusted localhost QUIC integration tests using a generated test certificate, covering control-stream exchange, session negotiation, datagram authorization, and replay rejection.
 - Integration tests for core invariants, including fixed-size handshake message validation and connection-scoped QUIC session authorization with replay rejection.
 
@@ -34,8 +35,8 @@ It runs equal-sized classical and semantic NSTP frames through independent simul
 ## Build
 
 ```sh
-cargo fmt --check
-cargo test
+cargo fmt --all -- --check
+cargo test --all-targets
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 

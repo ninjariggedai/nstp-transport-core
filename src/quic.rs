@@ -16,7 +16,10 @@ use quinn::{Connection, RecvStream, SendStream};
 use zeroize::Zeroizing;
 
 use crate::handshake::AuthenticatedSession;
-use crate::{ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome, SessionError, MAX_PAYLOAD_LEN};
+use crate::{
+    ClientHello, Frame, FrameCodec, FrameError, HandshakeError, HandshakeServer, ServerWelcome,
+    SessionError, MAX_PAYLOAD_LEN,
+};
 
 /// Maximum encoded NSTP frame size (24-byte header plus maximum payload).
 pub const MAX_ENCODED_FRAME_LEN: usize = 24 + MAX_PAYLOAD_LEN;
@@ -67,26 +70,38 @@ impl QuicPeer {
     /// Certificate presence is not application authorization; callers must map
     /// the verified leaf certificate to an allowed principal.
     pub fn peer_certificate_chain(&self) -> Result<Vec<Vec<u8>>, QuicTransportError> {
-        let identity = self.connection.peer_identity()
+        let identity = self
+            .connection
+            .peer_identity()
             .ok_or(QuicTransportError::PeerIdentityUnavailable)?;
-        let certificates = identity.downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>()
+        let certificates = identity
+            .downcast::<Vec<rustls::pki_types::CertificateDer<'static>>>()
             .map_err(|_| QuicTransportError::UnsupportedPeerIdentity)?;
         if certificates.is_empty() {
             return Err(QuicTransportError::PeerIdentityUnavailable);
         }
-        Ok(certificates.iter().map(|certificate| certificate.as_ref().to_vec()).collect())
+        Ok(certificates
+            .iter()
+            .map(|certificate| certificate.as_ref().to_vec())
+            .collect())
     }
 
     /// Open a bidirectional reliable stream for length-delimited control messages.
     pub async fn open_control_stream(&self) -> Result<ControlStream, QuicTransportError> {
-        let (send, receive) = self.connection.open_bi().await
+        let (send, receive) = self
+            .connection
+            .open_bi()
+            .await
             .map_err(|error| QuicTransportError::Transport(error.to_string()))?;
         Ok(ControlStream { send, receive })
     }
 
     /// Accept the peer's reliable control stream.
     pub async fn accept_control_stream(&self) -> Result<ControlStream, QuicTransportError> {
-        let (send, receive) = self.connection.accept_bi().await
+        let (send, receive) = self
+            .connection
+            .accept_bi()
+            .await
             .map_err(|error| QuicTransportError::Transport(error.to_string()))?;
         Ok(ControlStream { send, receive })
     }
@@ -95,7 +110,9 @@ impl QuicPeer {
     /// Frames are never fragmented; callers should keep payloads small.
     pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> {
         let encoded = FrameCodec::encode(frame)?;
-        let maximum = self.connection.max_datagram_size()
+        let maximum = self
+            .connection
+            .max_datagram_size()
             .ok_or(QuicTransportError::DatagramUnsupported)?;
         if encoded.len() > maximum {
             return Err(QuicTransportError::DatagramTooLarge {
@@ -103,13 +120,17 @@ impl QuicPeer {
                 maximum,
             });
         }
-        self.connection.send_datagram(Bytes::from(encoded))
+        self.connection
+            .send_datagram(Bytes::from(encoded))
             .map_err(|error| QuicTransportError::Transport(error.to_string()))
     }
 
     /// Receive and decode one unreliable QUIC datagram.
     pub async fn receive_frame(&self) -> Result<Frame, QuicTransportError> {
-        let datagram = self.connection.read_datagram().await
+        let datagram = self
+            .connection
+            .read_datagram()
+            .await
             .map_err(|error| QuicTransportError::Transport(error.to_string()))?;
         if datagram.len() > MAX_ENCODED_FRAME_LEN {
             return Err(QuicTransportError::DatagramTooLarge {
@@ -123,7 +144,10 @@ impl QuicPeer {
     /// Complete the client side of the NSTP handshake on this connection.
     /// The caller must already have validated the server's TLS identity.
     /// Complete the client handshake within the supplied overall timeout.
-    pub async fn client_handshake(&self, timeout: Duration) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
+    pub async fn client_handshake(
+        &self,
+        timeout: Duration,
+    ) -> Result<AuthenticatedQuicPeer, QuicTransportError> {
         let result = tokio::time::timeout(timeout, async {
             let hello = ClientHello::new().map_err(handshake_error)?;
             let mut control = self.open_control_stream().await?;
@@ -131,11 +155,17 @@ impl QuicPeer {
             let response = Zeroizing::new(control.receive_message().await?);
             let welcome = ServerWelcome::decode(response.as_slice()).map_err(handshake_error)?;
             if !welcome.matches_hello(&hello) {
-                return Err(QuicTransportError::Handshake("server welcome did not match client nonce".to_owned()));
+                return Err(QuicTransportError::Handshake(
+                    "server welcome did not match client nonce".to_owned(),
+                ));
             }
             let session = AuthenticatedSession::from_welcome(&welcome);
-            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
-        }).await;
+            Ok(AuthenticatedQuicPeer {
+                peer: self.clone(),
+                session,
+            })
+        })
+        .await;
         match result {
             Ok(Ok(peer)) => Ok(peer),
             Ok(Err(error)) => Err(error),
@@ -170,8 +200,12 @@ impl QuicPeer {
             let encoded_welcome = welcome.encode();
             control.send_message(&encoded_welcome[..]).await?;
             let session = AuthenticatedSession::from_welcome(&welcome);
-            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
-        }).await;
+            Ok(AuthenticatedQuicPeer {
+                peer: self.clone(),
+                session,
+            })
+        })
+        .await;
         let result = match result {
             Ok(result) => result,
             Err(_) => {
@@ -206,7 +240,8 @@ impl QuicPeer {
     {
         self.server_handshake_with_identity(server, timeout, clock, |leaf_der| {
             identities.resolve_der(leaf_der)
-        }).await
+        })
+        .await
     }
 
     /// Complete an identity-bound server handshake.
@@ -227,9 +262,10 @@ impl QuicPeer {
         R: FnOnce(&[u8]) -> Option<crate::ParticipantId>,
     {
         let chain = self.peer_certificate_chain()?;
-        let leaf = chain.first().ok_or(QuicTransportError::PeerIdentityUnavailable)?;
-        let principal = resolve_principal(leaf)
-            .ok_or(QuicTransportError::PeerIdentityRejected)?;
+        let leaf = chain
+            .first()
+            .ok_or(QuicTransportError::PeerIdentityUnavailable)?;
+        let principal = resolve_principal(leaf).ok_or(QuicTransportError::PeerIdentityRejected)?;
         let mut allocated_session: Option<crate::SessionId> = None;
         let result = tokio::time::timeout(timeout, async {
             let mut control = self.accept_control_stream().await?;
@@ -242,8 +278,12 @@ impl QuicPeer {
             let encoded_welcome = welcome.encode();
             control.send_message(&encoded_welcome[..]).await?;
             let session = AuthenticatedSession::from_welcome(&welcome);
-            Ok(AuthenticatedQuicPeer { peer: self.clone(), session })
-        }).await;
+            Ok(AuthenticatedQuicPeer {
+                peer: self.clone(),
+                session,
+            })
+        })
+        .await;
         let result = match result {
             Ok(result) => result,
             Err(_) => {
@@ -281,8 +321,7 @@ impl QuicPeer {
         code: u32,
         reason: &[u8],
     ) -> Result<usize, QuicTransportError> {
-        let closed = lock_connections(connections)?
-            .revoke_participant(participant, code, reason);
+        let closed = lock_connections(connections)?.revoke_participant(participant, code, reason);
         let _ = lock(server)?.revoke_participant(participant);
         Ok(closed)
     }
@@ -293,8 +332,11 @@ impl QuicPeer {
     }
 }
 
-fn lock(server: &Mutex<HandshakeServer>) -> Result<MutexGuard<'_, HandshakeServer>, QuicTransportError> {
-    server.lock()
+fn lock(
+    server: &Mutex<HandshakeServer>,
+) -> Result<MutexGuard<'_, HandshakeServer>, QuicTransportError> {
+    server
+        .lock()
         .map_err(|_| QuicTransportError::Authorization("session state lock poisoned".to_owned()))
 }
 
@@ -398,21 +440,36 @@ pub struct AuthenticatedQuicPeer {
 }
 
 impl AuthenticatedQuicPeer {
-    pub fn participant_id(&self) -> crate::ParticipantId { self.session.participant_id() }
-    pub fn session_id(&self) -> crate::SessionId { self.session.session_id() }
-    pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> { self.peer.send_frame(frame) }
+    pub fn participant_id(&self) -> crate::ParticipantId {
+        self.session.participant_id()
+    }
+    pub fn session_id(&self) -> crate::SessionId {
+        self.session.session_id()
+    }
+    pub fn send_frame(&self, frame: &Frame) -> Result<(), QuicTransportError> {
+        self.peer.send_frame(frame)
+    }
     /// Receive a datagram and authorize its sequence against this connection's session.
-    pub async fn receive_authorized_frame<F>(&self, server: &Mutex<HandshakeServer>, clock: F) -> Result<Frame, QuicTransportError>
+    pub async fn receive_authorized_frame<F>(
+        &self,
+        server: &Mutex<HandshakeServer>,
+        clock: F,
+    ) -> Result<Frame, QuicTransportError>
     where
         F: FnOnce() -> u64,
     {
         let frame = self.peer.receive_frame().await?;
         let now = clock();
-        lock(server)?.authorize_frame(&self.session, &frame, now)
-            .map_err(|error: SessionError| QuicTransportError::Authorization(format!("{error:?}")))?;
+        lock(server)?
+            .authorize_frame(&self.session, &frame, now)
+            .map_err(|error: SessionError| {
+                QuicTransportError::Authorization(format!("{error:?}"))
+            })?;
         Ok(frame)
     }
-    pub fn close(&self, code: u32, reason: &[u8]) { self.peer.close(code, reason); }
+    pub fn close(&self, code: u32, reason: &[u8]) {
+        self.peer.close(code, reason);
+    }
 
     /// Add this authenticated connection to the application's managed registry.
     pub fn register_connection(
@@ -431,8 +488,15 @@ impl AuthenticatedQuicPeer {
     }
 
     /// Revoke this session before closing its QUIC connection.
-    pub fn close_and_revoke(&self, server: &Mutex<HandshakeServer>, code: u32, reason: &[u8]) -> Result<(), QuicTransportError> {
-        lock(server)?.registry_mut().close(self.session_id())
+    pub fn close_and_revoke(
+        &self,
+        server: &Mutex<HandshakeServer>,
+        code: u32,
+        reason: &[u8],
+    ) -> Result<(), QuicTransportError> {
+        lock(server)?
+            .registry_mut()
+            .close(self.session_id())
             .map_err(|error| QuicTransportError::Authorization(format!("{error:?}")))?;
         self.peer.close(code, reason);
         Ok(())
@@ -453,29 +517,38 @@ impl ControlStream {
         }
         let length = u32::try_from(message.len())
             .map_err(|_| QuicTransportError::ControlMessageTooLarge(message.len()))?;
-        self.send.write_all(&length.to_be_bytes()).await
+        self.send
+            .write_all(&length.to_be_bytes())
+            .await
             .map_err(|error| QuicTransportError::Io(error.to_string()))?;
-        self.send.write_all(message).await
+        self.send
+            .write_all(message)
+            .await
             .map_err(|error| QuicTransportError::Io(error.to_string()))?;
         Ok(())
     }
 
     pub async fn receive_message(&mut self) -> Result<Vec<u8>, QuicTransportError> {
         let mut prefix = [0u8; 4];
-        self.receive.read_exact(&mut prefix).await
+        self.receive
+            .read_exact(&mut prefix)
+            .await
             .map_err(|error| QuicTransportError::Io(error.to_string()))?;
         let length = u32::from_be_bytes(prefix) as usize;
         if length > MAX_CONTROL_MESSAGE_LEN {
             return Err(QuicTransportError::ControlMessageTooLarge(length));
         }
         let mut message = vec![0u8; length];
-        self.receive.read_exact(&mut message).await
+        self.receive
+            .read_exact(&mut message)
+            .await
             .map_err(|error| QuicTransportError::Io(error.to_string()))?;
         Ok(message)
     }
 
     pub async fn finish(&mut self) -> Result<(), QuicTransportError> {
-        self.send.finish()
+        self.send
+            .finish()
             .map_err(|error| QuicTransportError::Transport(error.to_string()))
     }
 }
