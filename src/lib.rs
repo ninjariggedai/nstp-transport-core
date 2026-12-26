@@ -30,7 +30,7 @@ pub use quic::{
 };
 pub use session::{
     ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken, MAX_SESSION_COUNT,
-    REPLAY_WINDOW,
+    REPLAY_WINDOW, ANONYMOUS_PARTICIPANT_ID_START, MAX_CERTIFICATE_PARTICIPANT_ID,
 };
 pub use simulator::{
     Delivery, DropReason, EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator,
