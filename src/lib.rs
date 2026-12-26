@@ -29,8 +29,9 @@ pub use quic::{
     MAX_CONTROL_MESSAGE_LEN, MAX_ENCODED_FRAME_LEN, MAX_MANAGED_CONNECTIONS,
 };
 pub use session::{
-    ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken, MAX_SESSION_COUNT,
-    ANONYMOUS_PARTICIPANT_ID_START, MAX_CERTIFICATE_PARTICIPANT_ID, REPLAY_WINDOW,
+    ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken,
+    ANONYMOUS_PARTICIPANT_ID_START, MAX_CERTIFICATE_PARTICIPANT_ID, MAX_SESSION_COUNT,
+    REPLAY_WINDOW,
 };
 pub use simulator::{
     Delivery, DropReason, EnqueueError, NetworkEmulator, NetworkProfile, NetworkSimulator,
