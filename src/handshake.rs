@@ -489,6 +489,24 @@ mod tests {
     }
 
     #[test]
+    fn revocation_tombstones_are_bounded_and_fail_closed_on_overflow() {
+        let hello = ClientHello::new().expect("client nonce");
+        let mut server = HandshakeServer::new(60, 4);
+        for id in 0..=4096 {
+            server.revoke_participant(ParticipantId(id));
+        }
+
+        assert_eq!(
+            server
+                .accept_for_participant(&hello, 1, ParticipantId(9000))
+                .unwrap_err(),
+            HandshakeError::ParticipantRevoked
+        );
+        // Anonymous allocation remains independent of certificate principals.
+        assert!(server.accept(&hello, 2).is_ok());
+    }
+
+    #[test]
     fn capacity_errors_are_reported_as_registry_errors() {
         let hello = ClientHello::new().expect("client nonce");
         let mut server = HandshakeServer::new(60, 1);
