@@ -130,8 +130,8 @@ This authorization supersedes any older instruction requiring the owner to merge
 9. Report only meaningful milestones and genuine blockers. Routine implementation, review,
    and merge do not require owner approval.
 
-The autonomous workflow requires either the `ANTHROPIC_API_KEY` repository secret or a
-configured supported Anthropic OIDC federation credential. GitHub Actions must be enabled.
+The autonomous workflow requires the `ANTHROPIC_API_KEY` repository secret. GitHub Actions
+must be enabled and the workflow must have permission to create branches and pull requests.
 
 ## Working loop
 
