@@ -35,7 +35,13 @@ impl CertificateFingerprint {
 
     /// Lowercase hexadecimal representation for configuration.
     pub fn to_hex(&self) -> String {
-        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+        use std::fmt::Write as _;
+
+        let mut encoded = String::with_capacity(self.0.len() * 2);
+        for byte in self.0 {
+            write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
+        }
+        encoded
     }
 
     /// Parse exactly 64 hexadecimal characters (uppercase or lowercase).
