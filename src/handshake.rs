@@ -322,9 +322,7 @@ impl HandshakeServer {
 #[cfg(test)]
 mod tests {
     use super::{ClientHello, HandshakeError, HandshakeServer, ServerWelcome};
-    use crate::session::{
-        ParticipantId, SessionError, ANONYMOUS_PARTICIPANT_ID_START,
-    };
+    use crate::session::{ParticipantId, SessionError, ANONYMOUS_PARTICIPANT_ID_START};
 
     #[test]
     fn handshake_assigns_unique_server_identity_and_token() {
@@ -439,11 +437,7 @@ mod tests {
         assert_ne!(anonymous.participant_id(), mapped.participant_id());
         assert_eq!(
             server
-                .accept_for_participant(
-                    &hello,
-                    2,
-                    ParticipantId(ANONYMOUS_PARTICIPANT_ID_START)
-                )
+                .accept_for_participant(&hello, 2, ParticipantId(ANONYMOUS_PARTICIPANT_ID_START))
                 .unwrap_err(),
             HandshakeError::ReservedParticipantId
         );
