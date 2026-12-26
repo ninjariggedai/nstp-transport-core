@@ -141,6 +141,21 @@ jobs:
             and Clippy. Commit and push the repair to this PR branch, then summarize what
             changed. If the finding requires an owner-reserved decision, do not guess; report
             the precise blocker without changing behavior.
+      - name: Publish repair commit to the same PR branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          git config user.name "nstp-autonomous-agent"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No repair changes to publish."
+            exit 0
+          fi
+          git commit -m "fix: address autonomous review findings"
+          git push origin "HEAD:$TARGET_BRANCH"
 
 
   merge:
@@ -190,6 +205,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - id: prepare
+        name: Select active implementation branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BRANCH="$(gh pr list --state open --json number,headRefName --jq '[.[] | select(.number == 7)][0].headRefName // empty')"
+          if [[ -n "$BRANCH" ]]; then
+            git fetch origin "$BRANCH"
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+            echo "existing=true" >> "$GITHUB_OUTPUT"
+            echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          else
+            echo "existing=false" >> "$GITHUB_OUTPUT"
+            echo "branch=" >> "$GITHUB_OUTPUT"
+          fi
       - name: Execute next backlog item
         uses: openai/codex-action@v1
         with:
@@ -222,6 +253,31 @@ jobs:
             select the safest technically justified option, document it, and require
             independent specialist review. Block only when no safe option can be justified
             or required credentials/runtime are unavailable.
+      - name: Publish controller work safely
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.run_id }}
+          EXISTING: ${{ steps.prepare.outputs.existing }}
+          TARGET_BRANCH: ${{ steps.prepare.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "nstp-autonomous-agent"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Controller made no repository changes."
+            exit 0
+          fi
+          if [[ "$EXISTING" == "true" ]]; then
+            git commit -m "fix: progress active NSTP backlog PR"
+            git push origin "HEAD:$TARGET_BRANCH"
+          else
+            BRANCH="agent/backlog-$RUN_ID"
+            git switch -c "$BRANCH"
+            git commit -m "feat: implement next NSTP backlog item"
+            git push --set-upstream origin "$BRANCH"
+            gh pr create --base main --head "$BRANCH" --title "feat: autonomous NSTP backlog implementation" --body "Automated implementation. CI and independent review are required before merge."
+          fi
       - name: Publish controller implementation as a PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
