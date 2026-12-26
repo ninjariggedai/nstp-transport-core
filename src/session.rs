@@ -12,6 +12,19 @@ pub struct SessionId(pub u128);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ParticipantId(pub u64);
 
+/// First value in the disjoint namespace reserved for server-assigned anonymous IDs.
+pub const ANONYMOUS_PARTICIPANT_ID_START: u64 = 1 << 63;
+
+/// Highest value permitted for certificate-mapped application principals.
+pub const MAX_CERTIFICATE_PARTICIPANT_ID: u64 = ANONYMOUS_PARTICIPANT_ID_START - 1;
+
+impl ParticipantId {
+    /// Whether this ID belongs to the server-assigned anonymous namespace.
+    pub const fn is_anonymous(self) -> bool {
+        self.0 >= ANONYMOUS_PARTICIPANT_ID_START
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SessionToken([u8; 32]);
 
