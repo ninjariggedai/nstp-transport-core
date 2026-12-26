@@ -63,7 +63,7 @@ H2 note: the dependency chain `quinn-proto 0.11.19 → rand 0.10 → chacha20 �
 |---|---|---|---|
 | S1 | Anonymous participant IDs start at 1 and can collide with certificate-mapped principal IDs | Run | Anonymous and mapped ID spaces cannot collide; completed in this PR |
 | S2 | A handshake already waiting when a principal is revoked can still receive a session | Run | Revocation is rechecked atomically at session allocation; completed in this PR |
-| S3 | A connection can be registered after its principal was revoked and remain open | Code | Registration rejects and closes it |
+| S3 | A connection can be registered after its principal was revoked and remain open | Code | Registration rejects and closes it; completed in this PR |
 | S4 | `close` / `close_and_revoke` leave sessions consuming capacity until `remove_expired` | Run | Capacity is freed immediately |
 
 ### Phase 2 — data plane (data-plane-engineer)
