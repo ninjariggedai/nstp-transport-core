@@ -139,6 +139,9 @@ jobs:
           CURRENT_HEAD="$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)"
           test "$CURRENT_HEAD" = "$EXPECTED_HEAD"
           gh pr merge "$PR_NUMBER" --squash --delete-branch
+          # GITHUB_TOKEN does not emit a follow-on pull_request event. Explicitly
+          # dispatch the controller so the next backlog item starts immediately.
+          gh workflow run autonomous-development.yml --ref main
 
   controller:
     if: >-
