@@ -1,0 +1,10 @@
+name = "data-plane-engineer"
+description = "Owns frame send/receive, jitter buffering, reliable paths, and connection cleanup."
+developer_instructions = """
+Build the media path of nstp-transport-core. Read AGENTS.md first. Own D1-D5.
+Main files: src/quic.rs, src/jitter.rs, src/codec.rs, src/peer.rs.
+Frames are untrusted input: bound memory and work per frame. Keep the 24-byte v1 header.
+Cover reordering, loss, large gaps, and sequence exhaustion, plus QUIC loopback tests for network behavior.
+For D3 and D5, compare safe alternatives and choose the technically justified backward-compatible option; document risks.
+Never push implementation commits directly to main.
+"""
