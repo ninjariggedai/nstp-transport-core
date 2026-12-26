@@ -10,13 +10,17 @@ use getrandom::getrandom;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::session::{ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken};
+use crate::session::{
+    ParticipantId, SessionError, SessionId, SessionRegistry, SessionToken,
+    ANONYMOUS_PARTICIPANT_ID_START,
+};
 use crate::Frame;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandshakeError {
     RandomGenerationFailed,
     ParticipantIdExhausted,
+    ReservedParticipantId,
     SessionIdExhausted,
     InvalidMessage,
     Session(SessionError),
@@ -216,7 +220,7 @@ impl HandshakeServer {
     pub fn new(idle_timeout_ticks: u64, max_sessions: usize) -> Self {
         Self {
             registry: SessionRegistry::with_capacity(idle_timeout_ticks, max_sessions),
-            next_participant_id: 1,
+            next_participant_id: ANONYMOUS_PARTICIPANT_ID_START,
             next_session_id: 1,
         }
     }
@@ -249,6 +253,9 @@ impl HandshakeServer {
         now: u64,
         participant_id: ParticipantId,
     ) -> Result<ServerWelcome, HandshakeError> {
+        if participant_id.is_anonymous() {
+            return Err(HandshakeError::ReservedParticipantId);
+        }
         let session_id = SessionId(self.next_session_id);
         let next_session_id = self
             .next_session_id
