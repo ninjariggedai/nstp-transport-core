@@ -132,10 +132,24 @@ impl ServerWelcome {
         let mut token = [0u8; 32];
         client_nonce.copy_from_slice(&message[4..36]);
         server_nonce.copy_from_slice(&message[36..68]);
-        let participant_id = ParticipantId(u64::from_be_bytes(message[68..76].try_into().map_err(|_| HandshakeError::InvalidMessage)?));
-        let session_id = SessionId(u128::from_be_bytes(message[76..92].try_into().map_err(|_| HandshakeError::InvalidMessage)?));
+        let participant_id = ParticipantId(u64::from_be_bytes(
+            message[68..76]
+                .try_into()
+                .map_err(|_| HandshakeError::InvalidMessage)?,
+        ));
+        let session_id = SessionId(u128::from_be_bytes(
+            message[76..92]
+                .try_into()
+                .map_err(|_| HandshakeError::InvalidMessage)?,
+        ));
         token.copy_from_slice(&message[92..124]);
-        Ok(Self { client_nonce, server_nonce, participant_id, session_id, token: SessionToken::from_bytes(token) })
+        Ok(Self {
+            client_nonce,
+            server_nonce,
+            participant_id,
+            session_id,
+            token: SessionToken::from_bytes(token),
+        })
     }
 }
 
@@ -166,10 +180,18 @@ pub struct AuthenticatedSession {
 }
 
 impl AuthenticatedSession {
-    pub fn participant_id(&self) -> ParticipantId { self.participant_id }
-    pub fn session_id(&self) -> SessionId { self.session_id }
+    pub fn participant_id(&self) -> ParticipantId {
+        self.participant_id
+    }
+    pub fn session_id(&self) -> SessionId {
+        self.session_id
+    }
     pub(crate) fn from_welcome(welcome: &ServerWelcome) -> Self {
-        Self { participant_id: welcome.participant_id, session_id: welcome.session_id, token: welcome.session_token() }
+        Self {
+            participant_id: welcome.participant_id,
+            session_id: welcome.session_id,
+            token: welcome.session_token(),
+        }
     }
 }
 
@@ -209,7 +231,8 @@ impl HandshakeServer {
         now: u64,
     ) -> Result<ServerWelcome, HandshakeError> {
         let participant_id = ParticipantId(self.next_participant_id);
-        let next_participant_id = self.next_participant_id
+        let next_participant_id = self
+            .next_participant_id
             .checked_add(1)
             .ok_or(HandshakeError::ParticipantIdExhausted)?;
         let welcome = self.accept_for_participant(hello, now, participant_id)?;
@@ -227,7 +250,8 @@ impl HandshakeServer {
         participant_id: ParticipantId,
     ) -> Result<ServerWelcome, HandshakeError> {
         let session_id = SessionId(self.next_session_id);
-        let next_session_id = self.next_session_id
+        let next_session_id = self
+            .next_session_id
             .checked_add(1)
             .ok_or(HandshakeError::SessionIdExhausted)?;
 
@@ -235,7 +259,8 @@ impl HandshakeServer {
         let mut server_nonce = [0u8; 32];
         getrandom(&mut server_nonce).map_err(|_| HandshakeError::RandomGenerationFailed)?;
 
-        self.registry.insert(session_id, participant_id, token.clone(), now)?;
+        self.registry
+            .insert(session_id, participant_id, token.clone(), now)?;
         self.next_session_id = next_session_id;
 
         Ok(ServerWelcome {
@@ -248,7 +273,12 @@ impl HandshakeServer {
     }
 
     /// Authorize a frame against the credentials created for this authenticated connection.
-    pub fn authorize_frame(&mut self, session: &AuthenticatedSession, frame: &Frame, now: u64) -> Result<(), SessionError> {
+    pub fn authorize_frame(
+        &mut self,
+        session: &AuthenticatedSession,
+        frame: &Frame,
+        now: u64,
+    ) -> Result<(), SessionError> {
         self.registry.authorize_frame(
             session.session_id,
             session.participant_id,
@@ -328,7 +358,10 @@ mod tests {
         let hello = ClientHello::from_nonce([3; 32]);
         let decoded_hello = ClientHello::decode(&hello.encode()).unwrap();
         assert_eq!(decoded_hello, hello);
-        assert_eq!(ClientHello::decode(b"bad"), Err(HandshakeError::InvalidMessage));
+        assert_eq!(
+            ClientHello::decode(b"bad"),
+            Err(HandshakeError::InvalidMessage)
+        );
 
         let mut server = HandshakeServer::new(60, 2);
         let welcome = server.accept(&hello, 1).unwrap();
@@ -337,8 +370,14 @@ mod tests {
         assert!(decoded.matches_hello(&hello));
         assert_eq!(decoded.participant_id(), welcome.participant_id());
         assert_eq!(decoded.session_id(), welcome.session_id());
-        assert_eq!(decoded.session_token().as_bytes(), welcome.session_token().as_bytes());
-        assert_eq!(ServerWelcome::decode(&encoded[..123]), Err(HandshakeError::InvalidMessage));
+        assert_eq!(
+            decoded.session_token().as_bytes(),
+            welcome.session_token().as_bytes()
+        );
+        assert_eq!(
+            ServerWelcome::decode(&encoded[..123]),
+            Err(HandshakeError::InvalidMessage)
+        );
     }
 
     #[test]

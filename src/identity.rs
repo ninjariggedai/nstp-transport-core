@@ -5,8 +5,8 @@
 //! lookup, certificate rotation (multiple fingerprints per principal), and
 //! immediate revocation without treating certificate subject strings as identity.
 
-use std::collections::HashMap;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use subtle::ConstantTimeEq;
 
 use crate::ParticipantId;
@@ -134,7 +134,13 @@ impl CertificateIdentityRegistry {
         if self.bindings.len() >= self.capacity {
             return Err(CertificateIdentityError::CapacityReached);
         }
-        self.bindings.insert(fingerprint, Binding { participant, revoked: false });
+        self.bindings.insert(
+            fingerprint,
+            Binding {
+                participant,
+                revoked: false,
+            },
+        );
         Ok(())
     }
 
@@ -144,8 +150,12 @@ impl CertificateIdentityRegistry {
         self.resolve_fingerprint(fingerprint)
     }
 
-    pub fn resolve_fingerprint(&self, fingerprint: CertificateFingerprint) -> Option<ParticipantId> {
-        self.bindings.get(&fingerprint)
+    pub fn resolve_fingerprint(
+        &self,
+        fingerprint: CertificateFingerprint,
+    ) -> Option<ParticipantId> {
+        self.bindings
+            .get(&fingerprint)
             .filter(|binding| !binding.revoked)
             .map(|binding| binding.participant)
     }
@@ -156,7 +166,9 @@ impl CertificateIdentityRegistry {
         &mut self,
         fingerprint: CertificateFingerprint,
     ) -> Result<(), CertificateIdentityError> {
-        let binding = self.bindings.get_mut(&fingerprint)
+        let binding = self
+            .bindings
+            .get_mut(&fingerprint)
             .ok_or(CertificateIdentityError::UnknownFingerprint)?;
         if binding.revoked {
             return Err(CertificateIdentityError::AlreadyRevoked);
@@ -174,7 +186,10 @@ impl CertificateIdentityRegistry {
     }
 
     pub fn active_len(&self) -> usize {
-        self.bindings.values().filter(|binding| !binding.revoked).count()
+        self.bindings
+            .values()
+            .filter(|binding| !binding.revoked)
+            .count()
     }
 
     /// Encode a deterministic, versioned snapshot suitable for storage by the
@@ -217,12 +232,20 @@ impl CertificateIdentityRegistry {
         if version != 1 {
             return Err(CertificateIdentityError::InvalidSnapshot);
         }
-        let count = u32::from_be_bytes(snapshot[6..10].try_into().map_err(|_| CertificateIdentityError::InvalidSnapshot)?) as usize;
+        let count = u32::from_be_bytes(
+            snapshot[6..10]
+                .try_into()
+                .map_err(|_| CertificateIdentityError::InvalidSnapshot)?,
+        ) as usize;
         if count > capacity.clamp(1, MAX_CERTIFICATE_IDENTITIES) {
             return Err(CertificateIdentityError::CapacityReached);
         }
         let expected_len = HEADER_LEN
-            .checked_add(count.checked_mul(ENTRY_LEN).ok_or(CertificateIdentityError::InvalidSnapshot)?)
+            .checked_add(
+                count
+                    .checked_mul(ENTRY_LEN)
+                    .ok_or(CertificateIdentityError::InvalidSnapshot)?,
+            )
             .and_then(|length| length.checked_add(CHECKSUM_LEN))
             .ok_or(CertificateIdentityError::InvalidSnapshot)?;
         if snapshot.len() != expected_len {
@@ -240,14 +263,26 @@ impl CertificateIdentityRegistry {
             fingerprint_bytes.copy_from_slice(&entry[..32]);
             let fingerprint = CertificateFingerprint(fingerprint_bytes);
             let participant = ParticipantId(u64::from_be_bytes(
-                entry[32..40].try_into().map_err(|_| CertificateIdentityError::InvalidSnapshot)?
+                entry[32..40]
+                    .try_into()
+                    .map_err(|_| CertificateIdentityError::InvalidSnapshot)?,
             ));
             let revoked = match entry[40] {
                 0 => false,
                 1 => true,
                 _ => return Err(CertificateIdentityError::InvalidSnapshot),
             };
-            if registry.bindings.insert(fingerprint, Binding { participant, revoked }).is_some() {
+            if registry
+                .bindings
+                .insert(
+                    fingerprint,
+                    Binding {
+                        participant,
+                        revoked,
+                    },
+                )
+                .is_some()
+            {
                 return Err(CertificateIdentityError::InvalidSnapshot);
             }
         }
@@ -263,15 +298,31 @@ mod tests {
     #[test]
     fn certificate_rotation_maps_multiple_fingerprints_to_one_principal() {
         let mut identities = CertificateIdentityRegistry::new(4);
-        let old = identities.register_der(b"old test certificate", ParticipantId(42)).unwrap();
-        let new = identities.register_der(b"new test certificate", ParticipantId(42)).unwrap();
-        assert_eq!(identities.resolve_der(b"old test certificate"), Some(ParticipantId(42)));
-        assert_eq!(identities.resolve_der(b"new test certificate"), Some(ParticipantId(42)));
+        let old = identities
+            .register_der(b"old test certificate", ParticipantId(42))
+            .unwrap();
+        let new = identities
+            .register_der(b"new test certificate", ParticipantId(42))
+            .unwrap();
+        assert_eq!(
+            identities.resolve_der(b"old test certificate"),
+            Some(ParticipantId(42))
+        );
+        assert_eq!(
+            identities.resolve_der(b"new test certificate"),
+            Some(ParticipantId(42))
+        );
         identities.revoke(old).unwrap();
         assert_eq!(identities.resolve_der(b"old test certificate"), None);
-        assert_eq!(identities.resolve_der(b"new test certificate"), Some(ParticipantId(42)));
+        assert_eq!(
+            identities.resolve_der(b"new test certificate"),
+            Some(ParticipantId(42))
+        );
         assert_eq!(identities.active_len(), 1);
-        assert_eq!(identities.register_fingerprint(old, ParticipantId(42)), Err(CertificateIdentityError::FingerprintAlreadyBound));
+        assert_eq!(
+            identities.register_fingerprint(old, ParticipantId(42)),
+            Err(CertificateIdentityError::FingerprintAlreadyBound)
+        );
         assert_ne!(old, new);
     }
 
@@ -279,7 +330,10 @@ mod tests {
     fn fingerprint_hex_round_trips_and_rejects_malformed_input() {
         let fingerprint = super::CertificateFingerprint::from_der(b"certificate").unwrap();
         let encoded = fingerprint.to_hex();
-        assert_eq!(super::CertificateFingerprint::from_hex(&encoded).unwrap(), fingerprint);
+        assert_eq!(
+            super::CertificateFingerprint::from_hex(&encoded).unwrap(),
+            fingerprint
+        );
         assert_eq!(
             super::CertificateFingerprint::from_hex(&encoded.to_uppercase()).unwrap(),
             fingerprint
@@ -293,8 +347,12 @@ mod tests {
     #[test]
     fn snapshot_round_trip_preserves_rotation_and_revocation_tombstones() {
         let mut original = CertificateIdentityRegistry::new(8);
-        let revoked = original.register_der(b"revoked cert", ParticipantId(7)).unwrap();
-        original.register_der(b"active cert", ParticipantId(7)).unwrap();
+        let revoked = original
+            .register_der(b"revoked cert", ParticipantId(7))
+            .unwrap();
+        original
+            .register_der(b"active cert", ParticipantId(7))
+            .unwrap();
         original.revoke(revoked).unwrap();
 
         let encoded = original.encode_snapshot();
@@ -336,13 +394,30 @@ mod tests {
     #[test]
     fn rejects_empty_unknown_conflicting_and_over_capacity_entries() {
         let mut identities = CertificateIdentityRegistry::new(1);
-        assert_eq!(identities.register_der(b"", ParticipantId(1)), Err(CertificateIdentityError::EmptyCertificate));
-        let first = identities.register_der(b"cert one", ParticipantId(1)).unwrap();
-        assert_eq!(identities.register_der(b"cert two", ParticipantId(2)), Err(CertificateIdentityError::CapacityReached));
-        assert_eq!(identities.register_fingerprint(first, ParticipantId(2)), Err(CertificateIdentityError::FingerprintAlreadyBound));
+        assert_eq!(
+            identities.register_der(b"", ParticipantId(1)),
+            Err(CertificateIdentityError::EmptyCertificate)
+        );
+        let first = identities
+            .register_der(b"cert one", ParticipantId(1))
+            .unwrap();
+        assert_eq!(
+            identities.register_der(b"cert two", ParticipantId(2)),
+            Err(CertificateIdentityError::CapacityReached)
+        );
+        assert_eq!(
+            identities.register_fingerprint(first, ParticipantId(2)),
+            Err(CertificateIdentityError::FingerprintAlreadyBound)
+        );
         let unknown = super::CertificateFingerprint::from_der(b"unknown").unwrap();
-        assert_eq!(identities.revoke(unknown), Err(CertificateIdentityError::UnknownFingerprint));
+        assert_eq!(
+            identities.revoke(unknown),
+            Err(CertificateIdentityError::UnknownFingerprint)
+        );
         identities.revoke(first).unwrap();
-        assert_eq!(identities.revoke(first), Err(CertificateIdentityError::AlreadyRevoked));
+        assert_eq!(
+            identities.revoke(first),
+            Err(CertificateIdentityError::AlreadyRevoked)
+        );
     }
 }

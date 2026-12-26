@@ -25,8 +25,7 @@ impl SessionToken {
     /// Generate a session token using the operating system random source.
     pub fn generate() -> Result<Self, SessionError> {
         let mut bytes = [0u8; 32];
-        getrandom::getrandom(&mut bytes)
-            .map_err(|_| SessionError::RandomGenerationFailed)?;
+        getrandom::getrandom(&mut bytes).map_err(|_| SessionError::RandomGenerationFailed)?;
         Ok(Self(bytes))
     }
 
@@ -83,7 +82,11 @@ impl ReplayWindow {
         };
         if sequence > highest {
             let shift = sequence - highest;
-            self.seen = if shift < REPLAY_WINDOW { self.seen << shift } else { 0 };
+            self.seen = if shift < REPLAY_WINDOW {
+                self.seen << shift
+            } else {
+                0
+            };
             self.seen |= 1;
             self.highest = Some(sequence);
             return true;
@@ -186,14 +189,18 @@ impl SessionRegistry {
 
     /// Immediately remove a session whose handshake or connection setup failed.
     pub fn revoke(&mut self, id: SessionId) -> Result<(), SessionError> {
-        self.sessions.remove(&id).map(|_| ()).ok_or(SessionError::UnknownSession)
+        self.sessions
+            .remove(&id)
+            .map(|_| ())
+            .ok_or(SessionError::UnknownSession)
     }
 
     /// Immediately remove every live session belonging to one application principal.
     /// Returns the number of sessions revoked; later frame authorization fails.
     pub fn revoke_participant(&mut self, participant: ParticipantId) -> usize {
         let before = self.sessions.len();
-        self.sessions.retain(|_, session| session.participant != participant);
+        self.sessions
+            .retain(|_, session| session.participant != participant);
         before - self.sessions.len()
     }
 
@@ -208,10 +215,11 @@ impl SessionRegistry {
 
     pub fn remove_expired(&mut self, now: u64) -> usize {
         let before = self.sessions.len();
-        self.sessions
-            .retain(|_, session| {
-                !session.closed && now >= session.last_seen && now - session.last_seen <= self.idle_timeout
-            });
+        self.sessions.retain(|_, session| {
+            !session.closed
+                && now >= session.last_seen
+                && now - session.last_seen <= self.idle_timeout
+        });
         before - self.sessions.len()
     }
 
@@ -249,7 +257,9 @@ mod tests {
         let token = SessionToken::generate().expect("token");
         let bytes = *token.as_bytes();
         let mut registry = SessionRegistry::new(30);
-        registry.insert(SessionId(9), ParticipantId(2), token, 100).unwrap();
+        registry
+            .insert(SessionId(9), ParticipantId(2), token, 100)
+            .unwrap();
         assert_eq!(
             registry.authorize_frame(SessionId(9), ParticipantId(2), &bytes, 1, 99),
             Err(SessionError::ClockRegression)
@@ -278,12 +288,14 @@ mod tests {
     fn revoking_a_participant_removes_all_of_their_sessions_only() {
         let mut registry = SessionRegistry::new(30);
         for (id, participant) in [(1, 7), (2, 7), (3, 8)] {
-            registry.insert(
-                SessionId(id),
-                ParticipantId(participant),
-                SessionToken::generate().unwrap(),
-                0,
-            ).unwrap();
+            registry
+                .insert(
+                    SessionId(id),
+                    ParticipantId(participant),
+                    SessionToken::generate().unwrap(),
+                    0,
+                )
+                .unwrap();
         }
         assert_eq!(registry.revoke_participant(ParticipantId(7)), 2);
         assert_eq!(registry.len(), 1);
