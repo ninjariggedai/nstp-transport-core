@@ -177,9 +177,10 @@ jobs:
             a PR. Update the backlog status in that PR. Open a non-draft PR and include
             concise implementation, test, and reviewer handoff notes.
             If no backlog work remains, report completion. Do not ask the repository owner
-            for routine approvals; this repository has authorized autonomous merge after
-            the separate reviewer and CI gates pass. Escalate only decisions explicitly
-            reserved to the owner in AGENTS.md.
+            for routine approvals. For high-impact design choices, compare alternatives,
+            select the safest technically justified option, document it, and require
+            independent specialist review. Block only when no safe option can be justified
+            or required credentials/runtime are unavailable.
           claude_args: |
             --max-turns 90
             --permission-mode auto
