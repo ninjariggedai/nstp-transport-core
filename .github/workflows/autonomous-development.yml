@@ -71,6 +71,7 @@ jobs:
           fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
           fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
           fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
+          max-output-tokens: ${{ vars.NSTP_AGENT_MAX_OUTPUT_TOKENS || '8192' }}
           permission-profile: ":read-only"
           prompt: |
             You are the independent reviewer, not the implementer.
@@ -136,6 +137,7 @@ jobs:
           fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
           fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
           fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
+          max-output-tokens: ${{ vars.NSTP_AGENT_MAX_OUTPUT_TOKENS || '8192' }}
           permission-profile: ":workspace"
           prompt: |
             Repair PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
@@ -265,6 +267,7 @@ jobs:
           fallback-api-key: ${{ secrets.NSTP_FALLBACK_API_KEY }}
           fallback-endpoint: ${{ vars.NSTP_FALLBACK_RESPONSES_URL || 'https://api.openai.com/v1/responses' }}
           fallback-model: ${{ vars.NSTP_FALLBACK_MODEL || 'gpt-4.1' }}
+          max-output-tokens: ${{ vars.NSTP_AGENT_MAX_OUTPUT_TOKENS || '8192' }}
           permission-profile: ":workspace"
           prompt: |
             You are the autonomous development controller for ${{ github.repository }}.
