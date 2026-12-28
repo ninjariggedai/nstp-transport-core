@@ -103,13 +103,46 @@ H2 note: the dependency chain `quinn-proto 0.11.19 → rand 0.10 → chacha20 �
 | sim-evaluator | E1–E2 | src/simulator.rs, examples/semantic_comparison.rs |
 | reviewer | Review only | all changed files |
 
+## Agent orchestration protocol
+
+The files in `.claude/agents/` are executable role definitions for Claude Code subagents, not passive documentation. The parent Claude Code session is the orchestrator and must use its subagent/Task mechanism to invoke them. Select agents by the exact `name` in each file's frontmatter.
+
+### Required assignments
+
+For every backlog PR:
+
+1. The parent session invokes the backlog owner listed in the table above as the implementation subagent. Give it the exact backlog ID, acceptance criteria, branch, scope, and files it may change.
+2. The implementation subagent reads this file and its role definition, writes a failing regression test first, implements only the assigned item, and returns a handoff with changed files, test added, commands run, results, and unresolved risks.
+3. After implementation, invoke `reviewer` as a separate subagent with the complete diff and acceptance criteria. It must not edit files. For authentication, identity, revocation, or session changes, explicitly request a security/concurrency pass covering ordering, lock boundaries, fail-closed behavior, and lifecycle edges.
+4. If the change affects CI, toolchains, dependencies, formatting, or release packaging, also invoke `build-steward` for an independent build review. For data-plane changes, request a separate data-plane review from `data-plane-engineer`; for persistence/certificate operations, request an independent review from `identity-ops-engineer`; for simulation/metrics, request an independent review from `sim-evaluator`.
+5. The parent session reconciles all findings, asks the implementation subagent to fix valid findings, and reruns the full required checks. Do not ask the implementation subagent to approve its own work.
+6. Record each invoked role, its handoff, review verdict, and disposition of findings in the PR description or a checked-in `docs/agent-reviews/<PR-or-backlog-id>.md` review record. Never fabricate a review or label a same-session self-check as an independent subagent review.
+7. The parent session owns integration and the final handoff. The repository owner still merges.
+
+### Required role handoffs
+
+Every subagent must return:
+- **Scope:** assigned backlog ID and files inspected/changed.
+- **Work:** implementation or review performed.
+- **Evidence:** exact commands and results; do not claim a command ran unless it did.
+- **Findings:** severity, file/line, impact, and recommended action.
+- **Open risks:** anything not verified or requiring owner approval.
+- **Verdict:** implementation handoff, or for `reviewer`, `APPROVE` / `CHANGES REQUIRED`.
+
+A review verdict applies only to the exact commit reviewed. Any subsequent code change invalidates approval and requires review of the updated diff.
+
+### Environment limitation
+
+If the current coding environment does not expose Claude Code's subagent/Task mechanism, do not pretend the role files were invoked. Continue only with clearly labeled direct analysis, record the missing delegated review as **not run — subagent runtime unavailable**, and do not mark the multi-agent gate complete. The repository's Claude Code environment should invoke the configured subagents normally.
+
 ## Working loop
 
-1. Select the next unblocked item in backlog order.
-2. Work on a dedicated branch; add a failing regression test before the fix.
-3. Run the three required checks and inspect the diff.
-4. Reviewer checks correctness, security, tests, and documentation.
-5. Repository owner merges. Update this backlog in the same PR that closes the item.
+1. Select the next unblocked item in backlog order and identify its owner agent.
+2. Create a dedicated branch; have the owner agent add a failing regression test before the fix.
+3. Invoke the independent reviewer and any relevant specialist reviewers as described above.
+4. Run the three required checks and inspect the final diff; reconcile findings and repeat review after changes.
+5. Record agent participation and evidence in the PR. The repository owner merges.
+6. Update this backlog in the same PR that closes the item.
 
 ## Definition of complete
 
